@@ -1,10 +1,10 @@
 <template>
-  <div class="dashboard app-surface-ui flex grow flex-col gap-4 md:gap-5">
-    <header class="dashboard-hero grid gap-x-5 gap-y-3 rounded-card px-4 py-4 text-white shadow-sm sm:px-6 md:grid-cols-[minmax(0,1fr)_auto] md:py-5">
-      <div class="dashboard-hero-copy min-w-0">
+  <div class="dashboard app-surface-ui flex grow flex-col gap-4">
+    <header class="dashboard-hero grid gap-x-5 gap-y-3 rounded-card px-4 py-4 text-white shadow-sm sm:px-6 md:py-5">
+      <div class="min-w-0">
         <p class="text-xs font-semibold text-teal-200">Internship coordination</p>
-        <h1 class="mt-1 text-2xl font-bold tracking-tight text-white md:text-3xl">Dashboard</h1>
-        <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-slate-100">
+        <h1 class="dashboard-title mt-1 text-2xl font-bold tracking-tight text-white md:text-3xl">Dashboard</h1>
+        <div class="dashboard-semester mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-slate-100">
           <p v-if="loading" role="status">Loading active semester…</p>
           <p v-else-if="dashboard?.semester" class="flex w-full flex-col gap-y-0.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-2">
             <span class="font-semibold text-white">{{ dashboard.semesterName }}</span>
@@ -14,13 +14,22 @@
           <span v-if="dashboard?.semester" class="rounded-full px-2.5 py-1 text-xs font-semibold" :class="dashboard.semester.registrationOpen ? 'bg-teal-100 text-teal-950' : 'bg-slate-200 text-slate-800'">
             Registration {{ dashboard.semester.registrationOpen ? 'open' : 'closed' }}
           </span>
+          <span v-if="durationBreakdown" class="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-100" aria-label="INTRA duration breakdown">
+            <NuxtLink to="/students?duration=18" class="dashboard-hero-link">18 weeks: {{ durationBreakdown.weeks18 }}</NuxtLink>
+            <span aria-hidden="true">·</span>
+            <NuxtLink to="/students?duration=24" class="dashboard-hero-link">24 weeks: {{ durationBreakdown.weeks24 }}</NuxtLink>
+            <template v-if="durationBreakdown.unset">
+              <span aria-hidden="true">·</span>
+              <NuxtLink to="/students?duration=unset" class="dashboard-hero-link">Unset: {{ durationBreakdown.unset }}</NuxtLink>
+            </template>
+          </span>
           <NuxtLink to="/semesters" class="dashboard-hero-link">Manage semester <i aria-hidden="true" class="pi pi-arrow-right text-xs" /></NuxtLink>
         </div>
       </div>
       <div aria-hidden="true" class="dashboard-hero-art pointer-events-none relative hidden self-stretch">
         <DashboardSemesterArt class="absolute inset-0 h-full w-full" />
       </div>
-      <div class="dashboard-hero-actions flex flex-wrap items-start gap-2 border-t border-white/15 pt-3 md:justify-end md:border-0 md:pt-0">
+      <div class="dashboard-hero-actions flex flex-wrap items-start gap-2 border-t border-white/15 pt-3">
         <button type="button" :disabled="refreshing" class="dashboard-button" @click="fetchData(true)">
           <i aria-hidden="true" :class="['pi pi-refresh', { 'pi-spin': refreshing }]"></i>
           Refresh
@@ -44,8 +53,8 @@
 
     <template v-else-if="dashboard?.semester">
       <section aria-labelledby="placement-heading">
-        <h2 id="placement-heading" class="dashboard-section-heading mb-3">Placement overview</h2>
-        <div class="grid gap-3 sm:grid-cols-3">
+        <h2 id="placement-heading" class="dashboard-section-heading dashboard-placement-heading mb-3">Placement overview</h2>
+        <div class="dashboard-stats grid gap-3">
           <NuxtLink v-for="stat in placementStats" :key="stat.label" :to="stat.to"
             class="dashboard-stat group flex items-center gap-3 rounded-card border bg-surface p-3 shadow-sm transition-colors hover:bg-surface-muted md:p-4"
             :class="stat.border">
@@ -55,7 +64,7 @@
             <span class="min-w-0 flex-1">
               <span class="block text-sm font-medium text-text-muted">{{ stat.label }}</span>
               <span class="mt-0.5 flex flex-wrap items-baseline gap-x-2">
-                <strong class="text-3xl font-bold tabular-nums leading-tight text-slate-800">{{ stat.value }}</strong>
+                <strong class="dashboard-stat-value text-3xl font-bold tabular-nums leading-tight text-slate-800">{{ stat.value }}</strong>
                 <span v-if="stat.detail" class="text-xs font-medium text-text-muted sm:text-sm">{{ stat.detail }}</span>
               </span>
               <span v-if="stat.progress != null" aria-hidden="true" class="placement-progress mt-2 block h-1.5 overflow-hidden rounded-full bg-teal-100">
@@ -67,27 +76,27 @@
         </div>
       </section>
 
-      <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(16.5rem,1fr)] lg:items-stretch">
-        <section aria-labelledby="attention-heading" class="dashboard-panel dashboard-attention rounded-card lg:col-start-2 lg:row-start-1">
+      <div class="dashboard-panels grid items-start gap-4" :class="{ 'dashboard-panels-with-chart': trend.length }">
+        <section aria-labelledby="attention-heading" class="dashboard-panel dashboard-attention rounded-card">
           <div class="flex items-center gap-3">
-            <span aria-hidden="true" class="grid h-9 w-9 place-items-center rounded-lg bg-violet-100 text-violet-800"><i class="pi pi-inbox" /></span>
+            <span aria-hidden="true" class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-teal-100 text-teal-800"><i class="pi pi-inbox" /></span>
             <h2 id="attention-heading" class="dashboard-section-heading">Needs attention</h2>
           </div>
-          <div v-if="attentionGroups.length" class="mt-3 divide-y divide-surface-border border-t border-surface-border">
-            <div v-for="group in attentionGroups" :key="group.id">
-              <h3 v-if="group.heading" class="px-2 pt-2 text-xs font-semibold text-text-muted">{{ group.heading }}</h3>
-              <ul class="divide-y divide-surface-border">
-                <li v-for="item in group.items" :key="item.to">
-                  <NuxtLink :to="item.to" :aria-label="item.unit === 'logbook' ? `${item.label}: ${item.count} ${item.count === 1 ? 'logbook' : 'logbooks'}` : undefined"
-                    class="dashboard-action group flex min-h-12 items-center gap-2.5 rounded-control px-2 py-2 text-sm hover:bg-white">
-                    <span class="flex-1 font-medium text-slate-800 group-hover:underline">{{ item.label }}</span>
-                    <span class="min-w-8 shrink-0 whitespace-nowrap rounded-md px-1.5 py-1 text-center font-semibold tabular-nums" :class="item.urgent ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'">{{ item.count }}{{ item.unit === 'student' ? (item.count === 1 ? ' student' : ' students') : '' }}</span>
-                    <i aria-hidden="true" class="pi pi-arrow-right shrink-0 text-xs text-sky-700" />
-                  </NuxtLink>
-                </li>
-              </ul>
-            </div>
-          </div>
+          <ul v-if="attentionItems.length" class="dashboard-attention-list mt-3 space-y-1.5" role="list">
+            <li v-for="item in attentionItems" :key="item.id">
+              <NuxtLink :to="item.to" :aria-label="`${item.label}: ${item.count} ${item.unit}${item.count === 1 ? '' : 's'}`"
+                class="dashboard-action group flex min-h-12 items-center gap-2.5 rounded-control border border-surface-border bg-surface px-2.5 py-1.5 text-sm transition-colors hover:border-slate-300 hover:bg-surface-muted">
+                <span aria-hidden="true" class="grid h-7 w-7 shrink-0 place-items-center rounded-md"
+                  :class="item.urgent ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600'">
+                  <i :class="['pi text-xs', item.icon]" />
+                </span>
+                <span class="min-w-0 flex-1 font-medium leading-snug text-slate-800 group-hover:underline">{{ item.label }}</span>
+                <span class="min-w-8 shrink-0 rounded-md px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums"
+                  :class="item.urgent ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'">{{ item.count }}</span>
+                <i aria-hidden="true" class="pi pi-chevron-right shrink-0 text-xs text-slate-500" />
+              </NuxtLink>
+            </li>
+          </ul>
           <p v-else-if="dashboard.reviewQueue?.count !== null" class="mt-4 flex items-center gap-2 border-t border-surface-border pt-3 text-sm font-medium text-emerald-800">
             <i aria-hidden="true" class="pi pi-check-circle" />
             You’re all caught up.
@@ -95,7 +104,7 @@
           <p v-if="dashboard.reviewQueue?.count === null" class="mt-3 text-sm text-rose-800">Logbook review count is unavailable.</p>
         </section>
 
-        <section aria-labelledby="logbooks-heading" class="dashboard-panel rounded-card lg:col-start-1 lg:row-start-1">
+        <section aria-labelledby="logbooks-heading" class="dashboard-panel dashboard-logbooks rounded-card">
           <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <div class="flex min-w-0 items-center gap-3">
               <span aria-hidden="true" class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-teal-100 text-teal-800"><i class="pi pi-chart-bar" /></span>
@@ -166,6 +175,7 @@ const dateRange = (start: string | null, end: string | null) => {
   return 'Dates not set'
 }
 
+const placementFollowUpLink = '/students?status=unplaced'
 const placementStats = computed(() => {
   const data = dashboard.value
   if (!data) return []
@@ -174,31 +184,18 @@ const placementStats = computed(() => {
     { label: 'Confirmed placements', value: data.placedStudents, to: '/students?status=Accepted', icon: 'pi-check-circle', tint: 'bg-teal-100 text-teal-800', border: 'border-teal-200',
       progress: data.placementPercentage,
       detail: data.placementPercentage === null ? '' : `${data.placementPercentage}% of enrolled` },
-    { label: 'Needs placement follow-up', value: data.unplacedStudents, to: '/students?status=unplaced', icon: 'pi-search',
+    { label: 'Needs placement follow-up', value: data.unplacedStudents, to: placementFollowUpLink, icon: 'pi-search',
       tint: data.unplacedStudents > 0 ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700',
       detail: data.unplacedStudents > 0 ? 'No accepted placement' : '',
       border: data.unplacedStudents > 0 ? 'border-amber-400' : 'border-surface-border' }
   ]
 })
 
-const attentionGroups = computed(() => {
-  const data = dashboard.value
-  if (!data) return []
-  return [
-    {
-      id: 'logbooks', heading: 'Logbooks',
-      items: [
-        { label: 'Overdue', count: data.overdueLogbooks, to: '/logbooks?status=Late', urgent: true, unit: 'logbook' },
-        { label: 'Awaiting review', count: data.reviewQueue?.count ?? 0, to: '/logbooks?review=awaiting', urgent: false, unit: 'logbook' }
-      ].filter(item => item.count > 0)
-    },
-    {
-      id: 'checklists',
-      items: [
-        { label: 'Incomplete checklists', count: data.studentsMissingChecklists, to: '/students?checklist=missing', urgent: false, unit: 'student' }
-      ].filter(item => item.count > 0)
-    }
-  ].filter(group => group.items.length > 0)
+const durationBreakdown = computed(() => {
+  const counts = dashboard.value?.durationCounts
+  return counts
+    ? { weeks18: counts['18'], weeks24: counts['24'], unset: counts.unset }
+    : null
 })
 
 const weekly = computed(() => dashboard.value?.logbookSummary)
@@ -210,6 +207,17 @@ const trend = computed(() => dashboard.value?.logbookTrend ?? [])
 const weeklyLogbooksLink = computed(() => weekly.value?.weekEnd
   ? { path: '/logbooks', query: { week_end: weekly.value.weekEnd } }
   : '/logbooks')
+
+const attentionItems = computed(() => {
+  const data = dashboard.value
+  if (!data) return []
+  return [
+    { id: 'overdue', label: 'Overdue logbooks', count: data.overdueLogbooks, to: '/logbooks?status=Late', urgent: true, unit: 'logbook', icon: 'pi-clock' },
+    { id: 'review', label: 'Logbooks awaiting review', count: data.reviewQueue?.count ?? 0, to: '/logbooks?review=awaiting', urgent: false, unit: 'logbook', icon: 'pi-file' },
+    { id: 'checklists', label: 'Incomplete checklists', count: data.studentsMissingChecklists, to: '/students?checklist=missing', urgent: false, unit: 'student', icon: 'pi-list-check' },
+    { id: 'placement', label: 'Placement follow-up', count: data.unplacedStudents, to: placementFollowUpLink, urgent: false, unit: 'student', icon: 'pi-search' }
+  ].filter(item => item.count > 0)
+})
 
 const fetchData = async (force = false) => {
   refreshing.value = true
@@ -245,40 +253,76 @@ onMounted(() => fetchData())
 </script>
 
 <style scoped>
-.dashboard-hero {
-  background: #102846;
-  container-type: inline-size;
+.dashboard {
+  container: dashboard / inline-size;
 }
 
-/* Switch to the illustrated layout based on the available banner width. */
+.dashboard-hero {
+  background: #102846;
+}
+
 .dashboard-hero-art {
   background: radial-gradient(ellipse at 67% 58%, #105554, transparent 75%);
 }
 
-@container (min-width: 55rem) {
+/* Query the space left by the sidebar, not the viewport width. */
+@container dashboard (min-width: 38rem) {
+  .dashboard-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container dashboard (min-width: 44rem) {
+  .dashboard-hero {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .dashboard-hero-actions {
+    @apply justify-end border-0 pt-0;
+  }
+}
+
+@container dashboard (min-width: 48rem) {
+  .dashboard-panels {
+    grid-template-columns: minmax(0, 1fr) minmax(17.5rem, min(34%, 36rem));
+    grid-template-areas: "logbooks attention";
+    align-items: stretch;
+  }
+
+  .dashboard-attention {
+    grid-area: attention;
+  }
+
+  .dashboard-logbooks {
+    grid-area: logbooks;
+  }
+}
+
+@media (min-width: 1024px) {
+  @container dashboard (min-width: 48rem) {
+    .dashboard-panels-with-chart {
+      flex: 1;
+    }
+
+    .dashboard-logbooks {
+      display: flex;
+      flex-direction: column;
+    }
+  }
+}
+
+@container dashboard (min-width: 58rem) {
+  .dashboard-hero {
+    grid-template-columns: minmax(0, 1fr) clamp(10rem, 23cqw, 17rem) auto;
+  }
+
   .dashboard-hero-art {
     display: block;
-    width: clamp(10rem, 23cqw, 17rem);
-  }
-  .dashboard-hero-actions {
-    grid-column: 3;
-  }
-  .dashboard-hero-copy {
-    grid-column: 1;
-  }
-  .dashboard-hero-art,
-  .dashboard-hero-actions,
-  .dashboard-hero-copy {
-    grid-row: 1;
   }
 }
 
 .dashboard-hero-link {
   @apply inline-flex items-center gap-1.5 font-semibold text-teal-100 hover:underline focus-visible:outline-white;
-}
-
-.dashboard-attention {
-  background: linear-gradient(155deg, #f3f4ff, #f8fafc 70%);
 }
 
 .dashboard-section-heading {
@@ -304,5 +348,50 @@ onMounted(() => fetchData())
 }
 .dashboard-button {
   @apply focus-visible:outline-white;
+}
+
+@media (min-width: 1024px) and (max-height: 800px) {
+  .dashboard {
+    gap: 0.75rem;
+  }
+
+  .dashboard-hero,
+  .dashboard-panel {
+    padding-block: 0.75rem;
+  }
+
+  .dashboard-stat {
+    padding-block: 0.625rem;
+  }
+
+  .dashboard-semester,
+  .dashboard-attention-list {
+    margin-top: 0.5rem;
+  }
+
+  .dashboard-placement-heading {
+    margin-bottom: 0.5rem;
+  }
+
+  .dashboard-action {
+    min-height: 2.5rem;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 680px) {
+  @container dashboard (min-width: 44rem) {
+    .dashboard-hero {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .dashboard-hero-art {
+      display: none;
+    }
+  }
+
+  .dashboard-title,
+  .dashboard-stat-value {
+    @apply text-2xl leading-tight;
+  }
 }
 </style>

@@ -17,9 +17,38 @@ test.describe('Student Dossier', () => {
     await expect(page.getByRole('heading', { name: 'Weekly Logbooks' })).toBeVisible()
   })
 
+  test('keeps the academic profile when the selected internship semester changes', async ({ page }) => {
+    const academic = page.getByRole('region', { name: 'Academic Profile' })
+    const internship = page.getByRole('region', { name: 'Internship Details' })
+    await expect(academic.getByText('A01 · DIT')).toBeVisible()
+    await expect(internship.getByText('Registered', { exact: true })).toBeVisible()
+    await expect(internship.getByText('2 Mar 2026')).toBeVisible()
+    await expect(internship.getByText('18 weeks')).toBeVisible()
+
+    await page.route('**/api/students/student-1/management*', route => route.fulfill({
+      json: { ...managementFixture(), semesterId: 2, internshipDetails: {
+        placement_start_date: null, placement_end_date: null, is_registered: false, duration_weeks: null
+      } }
+    }))
+    await page.getByLabel('Semester', { exact: true }).selectOption('2')
+    await expect(internship.getByText('Jul-Dec 2025')).toBeVisible()
+    await expect(internship.getByText('Not registered', { exact: true })).toBeVisible()
+    await expect(internship.getByText('Not recorded', { exact: true })).toHaveCount(3)
+    await expect(academic.getByText('A01 · DIT')).toBeVisible()
+  })
+
+  test('does not assume registration or placement dates when no enrollment is found', async ({ page }) => {
+    await page.route('**/api/students/student-1/management*', route => route.fulfill({
+      json: { ...managementFixture(), internshipDetails: null }
+    }))
+    await page.reload()
+    const internship = page.getByRole('region', { name: 'Internship Details' })
+    await expect(internship.getByText('Not recorded', { exact: true })).toHaveCount(4)
+  })
+
   test('groups semester before the header actions', async ({ page }) => {
     const header = page.locator('main header')
-    await expect(header.getByRole('button', { name: 'Download PDF' })).toBeVisible()
+    await expect(header.getByRole('button', { name: 'Download PDF' })).toBeEnabled()
     await expect(header.getByRole('button', { name: 'Send Alert' })).toBeVisible()
     await expect(header.getByText('Status:', { exact: true })).toHaveCount(0)
     const semester = header.getByLabel('Semester', { exact: true })
@@ -34,17 +63,22 @@ test.describe('Student Dossier', () => {
     expect(downloadBox!.x).toBeGreaterThan(titleBox!.x)
   })
 
-  test('places management below documents and logbooks beside the sidebar on desktop', async ({ page }) => {
+  test('keeps management out of the sidebar and logbooks beside documents on desktop', async ({ page }) => {
     await page.setViewportSize({ width: 1469, height: 843 })
     const documents = await page.getByRole('heading', { name: 'Student Documents' }).locator('xpath=ancestor::article[1]').boundingBox()
-    const management = await page.locator('#student-management').boundingBox()
     const logbooks = await page.locator('#weekly-logbooks').boundingBox()
     expect(documents).not.toBeNull()
-    expect(management).not.toBeNull()
     expect(logbooks).not.toBeNull()
-    expect(management!.x).toBeCloseTo(documents!.x, 0)
-    expect(management!.y).toBeGreaterThanOrEqual(documents!.y + documents!.height)
     expect(logbooks!.x).toBeGreaterThan(documents!.x + documents!.width)
+    const manage = page.getByRole('button', { name: 'Manage student' })
+    const dialog = page.getByRole('dialog', { name: 'Student Management' })
+    await expect(page.getByLabel('Student phone number')).toHaveCount(0)
+    await expect(dialog).toBeHidden()
+    await manage.click()
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(manage).toBeFocused()
   })
 
   test('displays checklist items', async ({ page }) => {
@@ -68,7 +102,6 @@ test.describe('Student Dossier', () => {
       await expect(page.getByRole('cell', { name: `Week ${week}`, exact: true })).toHaveCount(1)
     }
     await expect(page.getByRole('row', { name: /Week 1/ }).getByRole('cell', { name: '2026-07-07' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Student Management' })).toBeVisible()
   })
 
   test('shows student documents', async ({ page }) => {

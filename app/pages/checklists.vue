@@ -19,14 +19,14 @@
       </template>
     </PortalPageHeader>
 
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-surface-border pb-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 pb-3">
       <div class="rounded-control grid w-full grid-cols-2 gap-1 border border-surface-border bg-surface-muted p-1 sm:w-auto" role="tablist" aria-label="Checklist view">
         <button
           type="button"
           role="tab"
           :aria-selected="viewMode === 'templates'"
           class="rounded-control min-h-11 px-3 text-sm font-semibold transition-colors sm:px-4"
-          :class="viewMode === 'templates' ? 'bg-slate-900 text-white' : 'text-text-muted hover:text-slate-800'"
+          :class="viewMode === 'templates' ? 'bg-sky-100 text-sky-900' : 'text-text-muted hover:bg-surface-hover hover:text-text-primary'"
           @click="setView('templates')"
         >
           Requirement Templates
@@ -36,7 +36,7 @@
           role="tab"
           :aria-selected="viewMode === 'students'"
           class="rounded-control min-h-11 px-3 text-sm font-semibold transition-colors sm:px-4"
-          :class="viewMode === 'students' ? 'bg-slate-900 text-white' : 'text-text-muted hover:text-slate-800'"
+          :class="viewMode === 'students' ? 'bg-sky-100 text-sky-900' : 'text-text-muted hover:bg-surface-hover hover:text-text-primary'"
           @click="setView('students')"
         >
           Student Progress
@@ -45,7 +45,7 @@
       <div v-if="viewMode === 'templates' && isSuperCoordinator" class="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          class="rounded-control inline-flex h-11 items-center gap-2 whitespace-nowrap border border-surface-control bg-surface px-3 text-sm font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-50 sm:px-4"
+          class="rounded-control inline-flex h-11 items-center gap-2 whitespace-nowrap border border-surface-control bg-surface px-3 text-sm font-semibold text-text-primary transition-colors enabled:hover:bg-surface-hover disabled:opacity-50 sm:px-4"
           :disabled="isImporting || !selectedSemesterId"
           @click="importTemplate"
         >
@@ -54,7 +54,7 @@
         </button>
         <button
           type="button"
-          class="rounded-control inline-flex h-11 items-center gap-2 whitespace-nowrap bg-sky-700 px-3 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-50 sm:px-4"
+          class="portal-primary-action whitespace-nowrap px-3 sm:px-4"
           :disabled="!selectedSemesterId"
           @click="openAddForm"
         >
@@ -65,7 +65,7 @@
       <button
         v-if="viewMode === 'students'"
         type="button"
-        class="rounded-control inline-flex min-h-11 items-center gap-2 border border-surface-control bg-surface px-3 text-sm font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-50 sm:px-4"
+        class="rounded-control inline-flex min-h-11 items-center gap-2 border border-surface-control bg-surface px-3 text-sm font-semibold text-text-primary transition-colors enabled:hover:bg-surface-hover disabled:opacity-50 sm:px-4"
         :disabled="!selectedSemesterId"
         @click="downloadNonComplianceReport"
       >
@@ -102,7 +102,7 @@
             :key="option.value"
             type="button"
             class="rounded-control min-h-11 px-2.5 text-sm font-semibold transition-colors sm:px-3"
-            :class="requiredFilter === option.value ? 'bg-slate-900 text-white' : 'text-text-muted hover:bg-surface-hover hover:text-text-primary'"
+            :class="requiredFilter === option.value ? 'bg-sky-100 text-sky-900' : 'text-text-muted hover:bg-surface-hover hover:text-text-primary'"
             :aria-pressed="requiredFilter === option.value"
             @click="requiredFilter = option.value"
           >
@@ -133,7 +133,7 @@
           <button
             v-if="selectedIds.length"
             type="button"
-            class="rounded-control min-h-11 bg-rose-700 px-3 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+            class="rounded-control min-h-11 bg-rose-700 px-3 text-sm font-semibold text-white transition-colors enabled:hover:bg-rose-800 disabled:opacity-50"
             :disabled="isBulkDeleting"
             @click="deleteSelected"
           >
@@ -195,13 +195,13 @@
                     {{ item.required ? 'Required' : 'Optional' }}
                   </span>
                   <div v-if="isSuperCoordinator" class="flex gap-2 mt-2">
-                    <button class="rounded-control h-7 w-7 bg-slate-900 text-white flex items-center justify-center" title="Edit requirement" @click="openEditForm(item)">
+                    <button class="rounded-control h-7 w-7 border border-surface-control bg-surface text-text-primary hover:bg-surface-hover transition-colors flex items-center justify-center" title="Edit requirement" @click="openEditForm(item)">
                       <i class="pi pi-pencil text-[8px]"></i>
                     </button>
-                    <button class="rounded-control h-7 w-7 border border-slate-900 text-slate-800 flex items-center justify-center" title="Duplicate requirement" @click="duplicateTemplate(item)">
+                    <button class="rounded-control h-7 w-7 border border-surface-control bg-surface text-text-primary hover:bg-surface-hover transition-colors flex items-center justify-center" title="Duplicate requirement" @click="duplicateTemplate(item)">
                       <i class="pi pi-copy text-[8px]"></i>
                     </button>
-                    <button class="rounded-control h-7 w-7 border border-slate-900 text-slate-800 hover:bg-slate-900 hover:text-white flex items-center justify-center" title="Delete requirement" @click="deleteTemplate(item.id)">
+                    <button class="rounded-control h-7 w-7 border border-surface-control bg-surface text-rose-700 hover:border-rose-200 hover:bg-rose-50 transition-colors flex items-center justify-center" title="Delete requirement" @click="deleteTemplate(item.id)">
                       <i class="pi pi-trash text-[8px]"></i>
                     </button>
                   </div>
@@ -291,13 +291,13 @@
                   <td class="px-8 py-6 text-[10px] font-bold text-text-muted uppercase tabular-nums">{{ dueLabel(item) }}</td>
                   <td v-if="isSuperCoordinator" class="px-8 py-6 text-right">
                     <div class="flex items-center justify-end gap-2">
-                      <button class="rounded-control h-8 w-8 bg-slate-900 text-white hover:brightness-150 transition-all" title="Edit requirement" @click="openEditForm(item)">
+                      <button class="rounded-control h-8 w-8 border border-surface-control bg-surface text-text-primary hover:bg-surface-hover transition-colors" title="Edit requirement" @click="openEditForm(item)">
                         <i class="pi pi-pencil text-[10px]"></i>
                       </button>
-                      <button class="rounded-control h-8 w-8 border border-slate-900 text-slate-800 hover:bg-slate-900 hover:text-white transition-all" title="Duplicate requirement" @click="duplicateTemplate(item)">
+                      <button class="rounded-control h-8 w-8 border border-surface-control bg-surface text-text-primary hover:bg-surface-hover transition-colors" title="Duplicate requirement" @click="duplicateTemplate(item)">
                         <i class="pi pi-copy text-[10px]"></i>
                       </button>
-                      <button class="rounded-control h-8 w-8 border border-slate-900 text-slate-800 hover:bg-slate-900 hover:text-white transition-all" title="Delete requirement" @click="deleteTemplate(item.id)">
+                      <button class="rounded-control h-8 w-8 border border-surface-control bg-surface text-rose-700 hover:border-rose-200 hover:bg-rose-50 transition-colors" title="Delete requirement" @click="deleteTemplate(item.id)">
                         <i class="pi pi-trash text-[10px]"></i>
                       </button>
                     </div>

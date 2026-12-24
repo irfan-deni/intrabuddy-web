@@ -2,6 +2,7 @@ import type { Database } from '~/types/supabase'
 import { serverSupabaseServiceRole } from '~~/server/utils/supabase-server'
 import { getSemesterCounts, getSemesterDeletionRule } from '~~/server/utils/semester-management'
 import { campusDate, registrationBlockReason } from '~~/shared/utils/semester-registration'
+import { intraEndDate } from '~~/shared/utils/intra-duration'
 
 export default defineEventHandler(async (event) => {
   await requireCoordinator(event)
@@ -22,6 +23,10 @@ export default defineEventHandler(async (event) => {
         ...semester,
         registration_open: semester.registration_open && !registrationBlockReason(semester.end_date, today),
         counts,
+        durationEndDates: {
+          weeks18: intraEndDate(semester.start_date, 18),
+          weeks24: intraEndDate(semester.start_date, 24)
+        },
         deletion: getSemesterDeletionRule(semester, counts)
       }
     }))

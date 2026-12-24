@@ -6,6 +6,8 @@ vi.mock('../server/utils/supabase-server', () => ({ serverSupabaseServiceRole: m
 vi.mock('../server/utils/auth-role', () => ({ requireCoordinator: mocks.actor, requireStudentTarget: mocks.student, isSuperCoordinator: mocks.super }))
 import { assertManagementFields, managementReason, mutateStudentRecord } from '../server/utils/student-management'
 import profileHandler from '../server/api/students/[id].put'
+import programmeHandler from '../server/api/students/[id]/programme.put'
+import { managementError } from '../server/utils/student-management'
 
 // defineEventHandler is injected by Nitro; hoisted module loading needs it early.
 vi.hoisted(() => { (globalThis as any).defineEventHandler = (handler: unknown) => handler })
@@ -61,5 +63,41 @@ describe('Super Coordinator student mutation boundary', () => {
     for (const value of [undefined, '', ' ', 'x'.repeat(2001)]) expect(() => managementReason(value)).toThrow()
     expect(managementReason('  Verified  ')).toBe('Verified')
     expect(() => assertManagementFields([], ['reason'])).toThrow()
+  })
+
+  describe('audited programme correction', () => {
+    it('calls the service-only programme action with a trimmed reason for the selected semester', async () => {
+      mocks.body.mockResolvedValue({ semester_id: 3, programme_id: 13, reason: '  Enrolled in BNS by mistake  ' })
+      await expect(programmeHandler({} as H3Event)).resolves.toEqual({ success: true })
+      expect(mocks.rpc).toHaveBeenCalledWith('manage_student_record', expect.objectContaining({
+        p_actor_id: 'actor', p_super: true, p_student_id: 'student', p_semester_id: 3,
+        p_action: 'programme', p_payload: { programme_id: 13, reason: 'Enrolled in BNS by mistake' }
+      }))
+    })
+
+    it('rejects regular coordinators before calling the RPC', async () => {
+      mocks.super.mockReturnValue(false)
+      mocks.body.mockResolvedValue({ semester_id: 3, programme_id: 13, reason: 'Correction' })
+      await expect(programmeHandler({} as H3Event)).rejects.toMatchObject({ statusCode: 403 })
+      expect(mocks.rpc).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { programme_id: 0, reason: 'Correction' },
+      { programme_id: 13, reason: '' },
+      { programme_id: 13, reason: 'Correction', duration_weeks: 18 },
+      { programme_id: 13, reason: 'Correction', role: 'coordinator' }
+    ])('rejects invalid programme correction payload %j', async (payload) => {
+      mocks.body.mockResolvedValue({ semester_id: 3, ...payload })
+      await expect(programmeHandler({} as H3Event)).rejects.toMatchObject({ statusCode: 400 })
+      expect(mocks.rpc).not.toHaveBeenCalled()
+    })
+
+    it('surfaces the submitted-weeks rejection clearly as a 400', () => {
+      expect(managementError({ code: 'P0409', message: 'Submitted logbook weeks fall outside the new duration' })).toMatchObject({
+        statusCode: 400, statusMessage: 'Submitted logbook weeks fall outside the new duration'
+      })
+      expect(managementError({ code: 'P0409', message: 'private database details' }).statusMessage).toBe('Invalid management request')
+    })
   })
 })

@@ -42,6 +42,9 @@
             <div class="text-sm text-text-muted tabular-nums mb-3">
               {{ formatPeriod(sem.start_date, sem.end_date) }}
             </div>
+            <div v-if="sem.start_date && sem.durationEndDates" class="mb-3 text-xs text-text-muted tabular-nums">
+              18-week end: {{ formatDate(sem.durationEndDates.weeks18) }} · 24-week end: {{ formatDate(sem.durationEndDates.weeks24) }}
+            </div>
             <div class="flex items-center justify-between gap-2 mb-3">
               <span class="text-sm font-medium text-text-muted">Registration</span>
               <span v-if="registrationBlockReason(sem.end_date, today)" class="text-sm font-medium text-text-muted">
@@ -53,7 +56,7 @@
               </button>
             </div>
             <div class="mb-3">
-              <div class="text-sm font-semibold tabular-nums text-slate-800">{{ countItems(sem)[0]?.value }} {{ countItems(sem)[0]?.label.toLowerCase() }}</div>
+              <div class="text-sm font-semibold tabular-nums text-slate-800">{{ durationBreakdown(sem) }}</div>
               <div class="mt-1 text-xs leading-relaxed text-text-muted tabular-nums">{{ countItems(sem).slice(1).map(item => `${item.value} ${item.label.toLowerCase()}`).join(' · ') }}</div>
             </div>
             <div v-if="isSuperCoordinator" class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-surface-border">
@@ -96,9 +99,12 @@
                 </td>
                 <td class="px-4 py-5 whitespace-nowrap">
                   <div class="font-medium text-text-muted tabular-nums text-sm leading-relaxed">{{ formatPeriod(sem.start_date, sem.end_date) }}</div>
+                  <div v-if="sem.start_date && sem.durationEndDates" class="mt-1 text-xs text-text-muted tabular-nums">
+                    18w {{ formatDate(sem.durationEndDates.weeks18) }} · 24w {{ formatDate(sem.durationEndDates.weeks24) }}
+                  </div>
                 </td>
                 <td class="px-4 py-5 min-w-[220px]">
-                  <div class="text-sm font-semibold text-slate-800 tabular-nums">{{ countItems(sem)[0]?.value }} {{ countItems(sem)[0]?.label.toLowerCase() }}</div>
+                  <div class="text-sm font-semibold text-slate-800 tabular-nums">{{ durationBreakdown(sem) }}</div>
                   <div class="mt-1 text-xs leading-relaxed text-text-muted tabular-nums">{{ countItems(sem).slice(1).map(item => `${item.value} ${item.label.toLowerCase()}`).join(' · ') }}</div>
                 </td>
                 <td class="px-4 py-5">
@@ -223,6 +229,7 @@
 import type { Database } from '~/types/supabase'
 import { useCoordinatorPrivileges } from '~/composables/useCoordinatorPrivileges'
 import { campusDate, registrationBlockReason } from '~~/shared/utils/semester-registration'
+import { intraEndDate } from '~~/shared/utils/intra-duration'
 
 definePageMeta({
   requiredRole: 'coordinator'
@@ -231,6 +238,9 @@ definePageMeta({
 type SemesterRow = Database['public']['Tables']['semesters']['Row']
 type SemesterCounts = {
   students: number
+  students18Weeks: number
+  students24Weeks: number
+  studentsUnsetDuration: number
   templates: number
   logbooks: number
   applications: number
@@ -238,6 +248,7 @@ type SemesterCounts = {
 }
 type SemesterOverview = SemesterRow & {
   counts: SemesterCounts
+  durationEndDates?: { weeks18: string | null; weeks24: string | null }
   deletion: { allowed: boolean; message: string | null }
 }
 type SemestersResponse = { semesters: SemesterOverview[] }
@@ -339,6 +350,12 @@ const countItems = (semester: SemesterOverview): CountItem[] => {
   ]
 }
 
+const durationBreakdown = (semester: SemesterOverview) => {
+  const counts = semester.counts
+  const base = `${counts.students} ${counts.students === 1 ? 'student' : 'students'}`
+  return `${base} · 18w ${counts.students18Weeks} · 24w ${counts.students24Weeks} · unset ${counts.studentsUnsetDuration}`
+}
+
 const loadSemesters = async () => {
   isLoading.value = true
   errorMessage.value = ''
@@ -346,7 +363,11 @@ const loadSemesters = async () => {
     const data = await $fetch<SemestersResponse>('/api/semesters')
     semesters.value = (data.semesters || []).map(semester => ({
       ...semester,
-      counts: semester.counts || { students: 0, templates: 0, logbooks: 0, applications: 0, audits: 0 },
+      counts: semester.counts || { students: 0, students18Weeks: 0, students24Weeks: 0, studentsUnsetDuration: 0, templates: 0, logbooks: 0, applications: 0, audits: 0 },
+      durationEndDates: semester.durationEndDates || {
+        weeks18: intraEndDate(semester.start_date, 18),
+        weeks24: intraEndDate(semester.start_date, 24)
+      },
       deletion: semester.deletion || { allowed: !semester.is_active, message: null }
     }))
     activeSemesterName.value = semesters.value.find(semester => semester.is_active)?.name || ''

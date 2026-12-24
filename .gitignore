@@ -39,6 +39,7 @@ opencode.json
 docs/*
 !docs/core-database-setup.sql
 !docs/mobile-notifications-setup.sql
+!docs/student-academic-internship-mobile.md
 .agents
 supabase/.temp/
 

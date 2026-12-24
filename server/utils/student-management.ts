@@ -5,12 +5,13 @@ import { serverSupabaseServiceRole } from './supabase-server'
 import { isSuperCoordinator } from './auth-role'
 import { positiveId } from './validation'
 
-export const managementError = (error: { code?: string }) => {
+export const managementError = (error: { code?: string; message?: string }) => {
   const statusCode = error.code === '42501' ? 403 : error.code === 'P0002' ? 404
-    : ['22023', '22007', '22008', '22P02', '23502', '23503', '23514'].includes(error.code || '') ? 400 : 500
+    : ['22023', '22007', '22008', '22P02', '23502', '23503', '23514', 'P0409'].includes(error.code || '') ? 400 : 500
+  const safeDetail = /Submitted (logbook )?weeks|Active programme|Unknown or inactive programme|No eligible enrollment|Enrollment not found for this semester/i.test(error.message || '') ? error.message : null
   return createError({ statusCode, statusMessage: statusCode === 403 ? 'You cannot manage this student or record in this semester'
     : statusCode === 404 ? 'Student, semester, or record not found'
-      : statusCode === 400 ? 'Invalid management request' : 'Student management failed; no changes were saved' })
+      : statusCode === 400 ? (safeDetail || 'Invalid management request') : 'Student management failed; no changes were saved' })
 }
 
 export const resolveManagementSemester = async (event: H3Event, value?: unknown) => {

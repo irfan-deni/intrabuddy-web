@@ -1,0 +1,8 @@
+/* The Vue tracer positions its label at the bottom of the hovered element,
+   which can fall below the viewport for tall cards or page containers. */
+#vue-tracer-overlay > div {
+  inset: auto auto 0.75rem 0.75rem !important;
+  max-width: calc(100vw - 1.5rem);
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}

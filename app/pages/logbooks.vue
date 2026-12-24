@@ -1,134 +1,206 @@
 <template>
   <section class="app-surface-ui space-y-6 md:space-y-8">
-    <PortalPageHeader title="Logbooks" icon="pi-file" description="Monitor semester logbook compliance and send reminders.">
+    <PortalPageHeader title="Logbooks" icon="pi-file" description="Track weekly submissions and follow up with students.">
       <template #actions>
+        <select
+          v-model="semesterFilter"
+          aria-label="Filter by semester"
+          :disabled="isLoadingSemesters || !otherSemesters.length"
+          class="rounded-control h-11 min-w-0 flex-1 cursor-pointer truncate border border-surface-control bg-surface px-3 text-sm font-semibold text-text-primary focus:border-sky-700 focus:ring-1 focus:ring-sky-700 disabled:cursor-default sm:w-52 sm:flex-none"
+          @change="changeSemester"
+        >
+          <option value="">{{ activeSemesterLabel }}</option>
+          <option v-for="semester in otherSemesters" :key="semester.id" :value="String(semester.id)">{{ semester.name }}</option>
+        </select>
         <button
           type="button"
-          :disabled="isRefreshing"
-          class="rounded-control inline-flex h-11 w-11 items-center justify-center text-sm font-semibold text-text-muted hover:bg-surface-hover hover:text-text-primary disabled:opacity-50"
-          title="Refresh"
-          aria-label="Refresh"
-          @click="loadLogbooks(true)"
+          ref="actionsButton"
+          aria-label="More logbook actions"
+          aria-haspopup="dialog"
+          :aria-expanded="actionsOpen"
+          class="rounded-control inline-flex h-11 w-11 shrink-0 items-center justify-center border border-surface-control bg-surface text-text-muted hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-sky-700"
+          @click="actionsPopover?.toggle($event)"
         >
-          <i aria-hidden="true" :class="['pi pi-refresh', { 'pi-spin': isRefreshing }]"></i>
+          <i aria-hidden="true" class="pi pi-ellipsis-h"></i>
         </button>
-        <button
-          type="button"
-          :disabled="isLoading"
-          class="rounded-control inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap border border-surface-control bg-surface px-3 text-sm font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-50 sm:px-4"
-          @click="generatePDF"
+        <Popover
+          ref="actionsPopover"
+          aria-label="Logbook actions"
+          @show="actionsOpen = true"
+          @hide="actionsOpen = false"
+          :pt="{
+            root: { class: 'rounded-card border border-surface-border bg-surface shadow-lg' },
+            content: { class: 'grid w-44 gap-0.5 p-1' }
+          }"
         >
-          <i aria-hidden="true" class="pi pi-file-pdf hidden sm:inline-block"></i>
-          Export PDF
-        </button>
-        <button
-          v-if="statusFilter !== 'awaiting'"
-          type="button"
-          :disabled="isLoading || isRemindingAll"
-          class="rounded-control inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap bg-amber-400 px-3 text-sm font-semibold text-slate-900 hover:bg-amber-500 disabled:opacity-50 sm:px-4"
-          title="Remind students with unsubmitted logbooks in the active semester"
-          @click="remindAll"
-        >
-          <i aria-hidden="true" class="pi pi-bell hidden sm:inline-block"></i>
-          {{ isRemindingAll ? 'Sending reminders…' : 'Remind All' }}
-        </button>
+          <button type="button" :autofocus="!isLoading && !errorMessage" :disabled="isLoading || !!errorMessage" class="rounded-control flex min-h-10 items-center gap-2 px-3 text-left text-sm font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-50" @click="runPageAction(generatePDF)">
+            <i class="pi pi-file-pdf text-text-muted" aria-hidden="true"></i> Export PDF
+          </button>
+          <button type="button" :autofocus="!!errorMessage && !isRefreshing && !isLoadingSemesters" :disabled="isRefreshing || isLoadingSemesters" class="rounded-control flex min-h-10 items-center gap-2 px-3 text-left text-sm font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-50" @click="runPageAction(refreshLogbooks)">
+            <i class="pi pi-refresh text-text-muted" aria-hidden="true"></i> Refresh
+          </button>
+        </Popover>
       </template>
     </PortalPageHeader>
 
-    <p v-if="errorMessage" class="rounded-card p-4 bg-rose-50 border border-rose-100 text-rose-700 text-sm font-medium">
-      {{ errorMessage }}
-    </p>
+    <p v-if="semesterError" role="status" class="text-sm text-rose-700">{{ semesterError }}</p>
 
-    <div role="group" aria-label="Logbook filters" class="flex flex-wrap items-center gap-3">
-      <div class="group relative min-w-0 basis-full sm:grow sm:basis-64">
-        <i aria-hidden="true" class="pi pi-search pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-text-muted group-focus-within:text-sky-700"></i>
-        <input
-          v-model="searchQuery"
-          type="search"
-          aria-label="Search by student name or matric number"
-          placeholder="Search by name or matric number..."
-          class="rounded-control h-11 w-full border border-surface-control bg-surface-muted pl-10 pr-3 text-sm text-text-primary placeholder:text-text-muted focus:border-sky-700 focus:ring-1 focus:ring-sky-700"
-        >
+    <article ref="logbookPanel" aria-label="Logbook work queue" class="rounded-card overflow-hidden border border-surface-border bg-surface shadow-sm">
+      <div role="group" aria-label="Logbook queues" class="flex flex-wrap gap-1.5 border-b border-surface-border bg-surface-muted p-3 sm:px-5">
+        <button type="button" :aria-pressed="inAllStudentsQueue" class="logbook-queue-button" @click="statusFilter = 'all'">
+          <i class="pi pi-users text-xs" aria-hidden="true"></i>
+          All students
+        </button>
+        <button type="button" :aria-pressed="statusFilter === 'Late'" class="logbook-queue-button" @click="statusFilter = 'Late'">
+          <i class="pi pi-clock text-xs" aria-hidden="true"></i>
+          Overdue
+          <span v-if="overdueCount !== undefined" class="rounded-full px-2 py-0.5 text-xs tabular-nums" :class="overdueCount ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-text-muted'">
+            {{ overdueCount }} {{ overdueCount === 1 ? 'week' : 'weeks' }}
+          </span>
+        </button>
+        <button v-if="isSuperCoordinator" type="button" :aria-pressed="statusFilter === 'awaiting'" class="logbook-queue-button" @click="statusFilter = 'awaiting'">
+          <i class="pi pi-inbox text-xs" aria-hidden="true"></i>
+          Awaiting review
+          <span v-if="reviewCount !== undefined" class="rounded-full bg-sky-100 px-2 py-0.5 text-xs tabular-nums text-sky-900">
+            {{ reviewCount }} {{ reviewCount === 1 ? 'week' : 'weeks' }}
+          </span>
+        </button>
       </div>
-      <div class="flex w-full min-w-0 items-center gap-3 sm:w-auto">
+
+      <div role="group" aria-label="Logbook filters" class="flex flex-wrap items-center gap-2.5 border-b border-surface-border px-3 py-3 sm:px-5">
+        <div class="group relative min-w-0 basis-full sm:max-w-md sm:flex-1">
+          <i aria-hidden="true" class="pi pi-search pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-text-muted group-focus-within:text-sky-700"></i>
+          <input
+            v-model="searchQuery"
+            type="search"
+            aria-label="Search by student name or matric number"
+            placeholder="Search by name or matric number"
+            class="rounded-control h-11 w-full border border-surface-control bg-surface pl-10 pr-3 text-sm text-text-primary placeholder:text-text-muted focus:border-sky-700 focus:ring-1 focus:ring-sky-700"
+          >
+        </div>
         <select
+          v-if="inAllStudentsQueue"
           v-model="statusFilter"
           aria-label="Filter by status"
-          class="rounded-control h-11 min-w-0 flex-1 cursor-pointer border border-surface-control bg-surface-muted px-3 text-sm text-text-primary focus:border-sky-700 focus:ring-1 focus:ring-sky-700 sm:w-44 sm:flex-none"
+          class="rounded-control h-11 max-w-full cursor-pointer border border-surface-control bg-surface px-2.5 text-sm text-text-primary focus:border-sky-700 focus:ring-1 focus:ring-sky-700 sm:px-3"
         >
           <option value="all">All statuses</option>
           <option value="Submitted">Submitted</option>
           <option value="Not Submitted">Not submitted</option>
-          <option value="Late">Overdue</option>
-          <option v-if="isSuperCoordinator || statusFilter === 'awaiting'" value="awaiting">Awaiting review</option>
+        </select>
+        <select
+          v-model="durationFilter"
+          aria-label="Filter by INTRA duration"
+          class="rounded-control h-11 max-w-full cursor-pointer border border-surface-control bg-surface px-2.5 text-sm text-text-primary focus:border-sky-700 focus:ring-1 focus:ring-sky-700 sm:px-3"
+        >
+          <option value="all">All durations</option>
+          <option value="18">18 weeks</option>
+          <option value="24">24 weeks</option>
+          <option value="unset">Duration not set</option>
         </select>
         <button
-          v-if="!isLoading && !errorMessage && !weekEnding && statusFilter !== 'awaiting' && (overdueCount > 0 || statusFilter === 'Late')"
+          v-if="isActiveSemester && statusFilter !== 'awaiting'"
           type="button"
-          :aria-pressed="statusFilter === 'Late'"
-          class="rounded-control min-h-11 shrink-0 whitespace-nowrap border border-amber-300 bg-amber-50 px-3 text-sm font-semibold tabular-nums text-amber-900 hover:bg-amber-100 aria-pressed:border-amber-600 aria-pressed:bg-amber-200"
-          @click="statusFilter = statusFilter === 'Late' ? 'all' : 'Late'"
+          :disabled="isLoading || !!errorMessage"
+          :aria-disabled="isRemindingAll || undefined"
+          class="rounded-control inline-flex min-h-11 items-center gap-1.5 border border-sky-800 bg-sky-800 px-2.5 text-sm font-semibold text-white hover:bg-sky-900 focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 disabled:opacity-50 aria-disabled:opacity-50 sm:ml-auto sm:px-3"
+          @click="openReminderDialog"
         >
-          {{ overdueCount }} overdue
+          <i class="pi pi-bell text-xs" aria-hidden="true"></i>
+          {{ isRemindingAll ? 'Sending reminders…' : 'Send reminders' }}
         </button>
       </div>
-    </div>
 
-    <article ref="logbookPanel" class="rounded-card overflow-hidden bg-surface border border-surface-border shadow-sm relative">
-      <h2 v-if="statusFilter === 'awaiting'" class="border-b border-surface-border bg-surface-muted px-4 py-3 text-base font-bold text-slate-800 md:px-6">
-        Logbooks awaiting review
-      </h2>
-      <div v-if="weekEnding" class="flex flex-wrap items-center gap-3 px-4 py-2 text-sm text-text-muted md:px-6">
+      <p
+        role="status"
+        :class="reminderFeedback ? ['border-b border-surface-border px-3 py-3 text-sm sm:px-5', reminderFeedback.error ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'] : 'sr-only'"
+      >{{ reminderFeedback?.text }}</p>
+      <div v-if="weekEnding" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-sky-100 bg-sky-50 px-3 py-2 text-sm text-sky-900 sm:px-5">
+        <i class="pi pi-calendar text-xs" aria-hidden="true"></i>
         <span>Week ending {{ weekEnding }}</span>
         <button type="button" class="font-semibold text-sky-700 underline" @click="weekEnding = ''">Show all weeks</button>
       </div>
 
-      <div v-if="isLoading" class="py-12 md:py-16 text-center text-text-muted">
-        <i class="pi pi-spin pi-spinner text-xl text-sky-600 mr-2" />
+      <p v-if="errorMessage" role="alert" class="bg-rose-50 px-4 py-6 text-center text-sm font-medium text-rose-800">
+        {{ errorMessage }}
+      </p>
+      <div v-else-if="isLoading" role="status" class="py-12 md:py-16 text-center text-text-muted">
+        <i class="pi pi-spin pi-spinner text-xl text-sky-600 mr-2" aria-hidden="true" />
         <span class="text-sm font-medium">Loading logbooks...</span>
       </div>
 
-      <div v-else-if="filteredStudents.length === 0" class="py-12 md:py-16 text-center text-text-muted">
-        <i class="pi pi-inbox mb-2 text-3xl block"></i>
-        <span class="text-sm font-medium">{{ searchQuery.trim() || weekEnding || statusFilter !== 'all' ? 'No logbook records match your filters.' : 'No logbook records found for the active semester.' }}</span>
+      <div v-else-if="filteredStudents.length === 0" class="px-4 py-12 md:py-16 text-center text-text-muted">
+        <span class="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-full bg-surface-muted text-sky-700">
+          <i class="pi pi-inbox text-lg" aria-hidden="true"></i>
+        </span>
+        <span class="text-sm font-medium">{{ emptyMessage }}</span>
       </div>
 
       <template v-else>
-        <div class="block md:hidden space-y-3 p-4 md:p-0">
-          <div v-for="student in paginatedStudents" :key="student.id" class="rounded-card bg-surface-muted border border-surface-border p-4">
-            <div class="font-semibold text-slate-800 tracking-tight text-base">{{ student.name }}</div>
-            <div class="text-xs font-medium text-text-muted mt-0.5">{{ student.matric || 'No ID' }}</div>
-            <div v-if="statusFilter === 'awaiting'" class="mt-3 text-sm text-text-muted">{{ student.entries.length }} awaiting review</div>
-            <div v-else class="mt-3 flex justify-between gap-3 text-sm text-text-muted">
-              <span>Submitted: {{ student.submitted }} / {{ student.entries.length }}</span>
-              <span>Not submitted: {{ student.outstanding }}</span>
+        <ul class="divide-y divide-surface-border md:hidden">
+          <li v-for="student in paginatedStudents" :key="student.id" class="px-3 py-3.5 sm:px-5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0 break-words">
+                <div class="text-sm font-semibold text-text-primary">{{ student.name }}</div>
+                <div class="mt-0.5 text-xs text-text-muted">{{ student.matric || 'No ID' }}</div>
+                <div class="mt-0.5 text-xs text-text-muted">{{ studentContext(student) }}</div>
+              </div>
+              <button type="button" class="logbook-view-button" aria-label="View logbooks" aria-haspopup="dialog" @click="openStudent(student.id, $event)">
+                View <i class="pi pi-arrow-right text-xs" aria-hidden="true"></i>
+              </button>
             </div>
-            <button type="button" class="rounded-control mt-4 w-full h-9 bg-sky-700 text-white text-sm font-semibold hover:bg-sky-800 transition-all" @click="openStudent(student.id, $event)">View logbooks</button>
-          </div>
-        </div>
+            <div v-if="statusFilter === 'awaiting'" class="mt-2 text-sm text-text-muted">{{ student.entries.length }} awaiting review</div>
+            <div v-else class="mt-2 flex items-end justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <p class="text-xs text-text-muted tabular-nums"><strong class="font-semibold text-text-primary">{{ student.submitted }} of {{ student.entries.length }}</strong> submitted</p>
+                <div class="logbook-progress-track" aria-hidden="true">
+                  <div :class="student.submitted === student.entries.length ? 'bg-emerald-600' : 'bg-teal-600'" :style="{ width: `${student.submitted / student.entries.length * 100}%` }"></div>
+                </div>
+              </div>
+              <div class="text-right">
+                <span v-if="student.overdue" class="logbook-overdue-badge">{{ student.overdue }} overdue</span>
+                <span v-else class="text-xs text-text-muted">No overdue weeks</span>
+                <p v-if="student.outstanding > student.overdue" class="mt-0.5 text-xs text-text-muted">{{ student.outstanding - student.overdue }} not yet overdue</p>
+              </div>
+            </div>
+          </li>
+        </ul>
 
         <div class="hidden md:block overflow-x-auto">
           <table class="w-full text-left">
             <thead>
-              <tr class="app-table-header">
-                <th class="w-14 px-4 text-center">#</th>
-                <th class="px-8">Student</th>
-                <th class="px-8">{{ statusFilter === 'awaiting' ? 'Awaiting review' : 'Progress' }}</th>
-                <th v-if="statusFilter !== 'awaiting'" class="px-8">Not submitted</th>
-                <th class="px-8 text-right w-32">Actions</th>
+              <tr class="app-table-header logbook-table-header">
+                <th scope="col" class="w-5/12 px-5">Student</th>
+                <th scope="col" class="px-5">{{ statusFilter === 'awaiting' ? 'Awaiting review' : 'Submission progress' }}</th>
+                <th v-if="statusFilter !== 'awaiting'" scope="col" class="px-5">Overdue</th>
+                <th scope="col" class="w-28 px-5 text-right"><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody class="text-sm divide-y divide-surface-border">
-              <tr v-for="(student, index) in paginatedStudents" :key="student.id" class="hover:bg-surface-hover transition-colors group">
-                <td class="px-4 py-6 text-center text-xs font-medium text-text-muted tabular-nums">{{ String(visibleStart + index).padStart(2, '0') }}</td>
-                <td class="px-8 py-6">
-                    <div class="font-semibold text-slate-800 tracking-tight text-sm">{{ student.name }}</div>
-                    <div class="text-xs font-medium text-text-muted mt-1">{{ student.matric || 'No ID' }}</div>
-                  </td>
-                 <td class="px-8 py-6 font-medium text-slate-800 tabular-nums">{{ statusFilter === 'awaiting' ? student.entries.length : `${student.submitted} / ${student.entries.length} submitted` }}</td>
-                 <td v-if="statusFilter !== 'awaiting'" class="px-8 py-6 font-medium text-text-muted tabular-nums">{{ student.outstanding }}</td>
-                <td class="px-8 py-6 text-right">
-                  <button type="button" class="rounded-control whitespace-nowrap h-9 px-3 bg-sky-700 text-white text-sm font-semibold hover:bg-sky-800 transition-all" @click="openStudent(student.id, $event)">View logbooks</button>
+              <tr v-for="student in paginatedStudents" :key="student.id" class="transition-colors hover:bg-surface-hover">
+                <th scope="row" class="px-5 py-3.5 text-left">
+                  <div class="break-words font-semibold text-text-primary">{{ student.name }}</div>
+                  <div class="mt-0.5 text-xs font-normal text-text-muted">{{ student.matric || 'No ID' }}</div>
+                  <div class="mt-0.5 text-xs font-normal text-text-muted">{{ studentContext(student) }}</div>
+                </th>
+                <td class="px-5 py-3.5">
+                  <p v-if="statusFilter === 'awaiting'" class="font-semibold tabular-nums text-text-primary">{{ student.entries.length }} {{ student.entries.length === 1 ? 'week' : 'weeks' }}</p>
+                  <div v-else>
+                    <p class="text-xs text-text-muted tabular-nums"><strong class="font-semibold text-text-primary">{{ student.submitted }} of {{ student.entries.length }}</strong> submitted</p>
+                    <div class="logbook-progress-track" aria-hidden="true">
+                      <div :class="student.submitted === student.entries.length ? 'bg-emerald-600' : 'bg-teal-600'" :style="{ width: `${student.submitted / student.entries.length * 100}%` }"></div>
+                    </div>
+                  </div>
+                </td>
+                <td v-if="statusFilter !== 'awaiting'" class="px-5 py-3.5">
+                  <span v-if="student.overdue" class="logbook-overdue-badge">{{ student.overdue }} {{ student.overdue === 1 ? 'week' : 'weeks' }}</span>
+                  <span v-else class="text-xs text-text-muted">None</span>
+                  <p v-if="student.outstanding > student.overdue" class="mt-0.5 text-xs text-text-muted">{{ student.outstanding - student.overdue }} not yet overdue</p>
+                </td>
+                <td class="px-5 py-3.5 text-right">
+                  <button type="button" class="logbook-view-button" aria-label="View logbooks" aria-haspopup="dialog" @click="openStudent(student.id, $event)">
+                    View <i class="pi pi-arrow-right text-xs" aria-hidden="true"></i>
+                  </button>
                 </td>
               </tr>
             </tbody>
@@ -177,6 +249,22 @@
         </div>
       </template>
     </article>
+    <dialog
+      ref="reminderDialog"
+      aria-labelledby="logbook-reminder-title"
+      aria-describedby="logbook-reminder-description"
+      class="rounded-card m-auto w-[calc(100%_-_2rem)] max-w-md border border-surface-border bg-surface p-5 text-text-primary shadow-xl backdrop:bg-slate-900/50 sm:p-6"
+    >
+      <h2 id="logbook-reminder-title" class="text-lg font-bold">Send semester reminders?</h2>
+      <p id="logbook-reminder-description" class="mt-2 text-sm leading-relaxed text-text-muted">
+        This sends reminders to students with unsubmitted logbooks in <strong class="text-text-primary">{{ activeSemester?.name }}</strong>.
+        Search, status, duration, and week filters do not limit who receives them.
+      </p>
+      <form method="dialog" class="mt-5 flex flex-wrap justify-end gap-2">
+        <button autofocus class="rounded-control min-h-11 border border-surface-control bg-surface px-3 text-sm font-semibold hover:bg-surface-hover">Cancel</button>
+        <button type="button" class="rounded-control min-h-11 bg-sky-800 px-3 text-sm font-semibold text-white hover:bg-sky-900" @click="remindAll">Send reminders</button>
+      </form>
+    </dialog>
     <Drawer
       v-model:visible="drawerVisible"
       position="right"
@@ -188,18 +276,21 @@
       :pt="{
         mask: { class: 'logbook-drawer-mask bg-slate-900/50' },
         root: { class: 'logbook-drawer h-full flex flex-col bg-surface shadow-2xl' },
-        header: { class: 'shrink-0 border-b border-sky-200 bg-sky-100 bg-gradient-to-r from-sky-200 to-blue-100 px-4 py-5 sm:px-6' },
-        content: { class: 'flex-1 min-h-0 overflow-y-auto px-4 py-5 sm:px-6' }
+        header: { class: 'shrink-0 border-b border-surface-border bg-surface px-4 py-4 sm:px-6' },
+        content: { class: 'flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-6' }
       }"
       aria-label="Student weekly logbooks"
-      @after-hide="drawerTrigger?.focus()"
+      @after-hide="restoreDrawerFocus"
     >
       <template #header>
         <div class="flex w-full items-start justify-between gap-4">
           <div v-if="selectedStudent" class="min-w-0">
-            <p class="text-xs font-semibold uppercase tracking-wider text-sky-800">Student logbooks</p>
-            <h2 class="mt-1 break-words text-2xl font-bold tracking-tight text-text-primary">{{ selectedStudent.name }}</h2>
-            <p class="mt-1 break-words text-sm text-text-muted">{{ selectedStudent.matric || 'No ID' }}</p>
+            <p class="text-xs font-semibold text-text-muted">Student logbooks</p>
+            <h2 class="mt-0.5 break-words text-xl font-bold tracking-tight text-text-primary sm:text-2xl">{{ selectedStudent.name }}</h2>
+            <p class="mt-1 break-words text-xs text-text-muted">
+              {{ selectedStudent.matric || 'No ID' }}<template v-if="selectedSemester"> · {{ selectedSemester.name }}</template>
+            </p>
+            <p class="mt-0.5 break-words text-xs text-text-muted">{{ studentContext(selectedStudent) }}</p>
           </div>
           <button type="button" autofocus aria-label="Close student logbooks" class="rounded-control flex h-11 w-11 shrink-0 items-center justify-center border border-surface-control bg-surface text-text-muted hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-sky-700" @click="drawerVisible = false">
             <i class="pi pi-times" aria-hidden="true" />
@@ -207,11 +298,23 @@
         </div>
       </template>
       <template v-if="selectedStudent">
-        <section aria-labelledby="logbook-submission-progress" class="rounded-card border border-sky-200 bg-sky-50 p-4">
+        <div v-if="weekEnding" class="mb-3 flex items-center gap-2 text-xs font-medium text-text-muted">
+          <i class="pi pi-calendar" aria-hidden="true" />
+          <span>Showing only the week ending <time :datetime="weekEnding">{{ formatWeekDate(weekEnding) }}</time></span>
+        </div>
+        <section v-if="statusFilter === 'awaiting'" aria-labelledby="logbook-review-summary" class="rounded-card border border-surface-border bg-surface-muted p-3.5 sm:p-4">
+          <h3 id="logbook-review-summary" class="text-sm font-semibold text-text-primary">
+            {{ selectedStudent.entries.length }} {{ selectedStudent.entries.length === 1 ? 'week' : 'weeks' }} awaiting review
+          </h3>
+          <NuxtLink :to="studentReviewsTarget(selectedStudent.id)" class="portal-primary-action mt-3 w-full text-sm sm:w-auto">
+            Open student reviews <i class="pi pi-arrow-right text-xs" aria-hidden="true" />
+          </NuxtLink>
+        </section>
+        <section v-else aria-labelledby="logbook-submission-progress" class="rounded-card border border-surface-border bg-surface-muted p-3.5 sm:p-4">
           <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <h3 id="logbook-submission-progress" class="text-sm font-semibold text-sky-900">Submission progress</h3>
+            <h3 id="logbook-submission-progress" class="text-sm font-semibold text-text-primary">Submission progress</h3>
             <p class="text-sm text-text-muted tabular-nums">
-              <span class="font-semibold text-text-primary">{{ selectedStudent.submitted }} / {{ selectedStudent.entries.length }}</span> weeks submitted
+              <span class="font-semibold text-text-primary">{{ selectedStudent.submitted }} of {{ selectedStudent.entries.length }}</span> submitted
             </p>
           </div>
           <div
@@ -221,7 +324,7 @@
             :aria-valuenow="selectedStudent.submitted"
             :aria-valuemax="selectedStudent.entries.length"
             :aria-valuetext="`${selectedStudent.submitted} of ${selectedStudent.entries.length} weeks submitted`"
-            class="mt-3 h-2 overflow-hidden rounded-full bg-sky-200"
+            class="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-200"
           >
             <div
               class="h-full rounded-full"
@@ -229,23 +332,26 @@
               :style="{ width: `${(selectedStudent.submitted / selectedStudent.entries.length) * 100}%` }"
             ></div>
           </div>
-          <div class="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <p class="text-sm text-text-muted tabular-nums">
-              <span class="font-semibold text-text-primary">{{ selectedStudent.outstanding }}</span> not submitted
-            </p>
-            <button v-if="selectedStudent.outstanding > 0" type="button" class="rounded-control inline-flex min-h-9 items-center gap-2 border border-amber-300 bg-amber-50 px-3 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50" :disabled="isRemindingStudent" @click="sendStudentReminder(selectedStudent.id)">
-              <i class="pi pi-bell" aria-hidden="true" /> {{ isRemindingStudent ? 'Sending...' : 'Remind student' }}
-            </button>
+          <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span v-if="selectedStudent.overdue" class="logbook-overdue-badge">{{ selectedStudent.overdue }} overdue</span>
+            <span v-else class="text-xs text-text-muted">No overdue weeks</span>
+            <span v-if="selectedStudent.outstanding > selectedStudent.overdue" class="text-xs text-text-muted">{{ selectedStudent.outstanding - selectedStudent.overdue }} not yet overdue</span>
           </div>
-          <p v-if="studentReminderMessage" class="mt-2 text-sm" :class="studentReminderError ? 'text-rose-700' : 'text-emerald-700'" role="status">{{ studentReminderMessage }}</p>
+          <div v-if="isActiveSemester && selectedStudent.outstanding > 0" class="mt-3 border-t border-surface-border pt-3">
+            <button type="button" aria-describedby="student-reminder-scope" class="rounded-control inline-flex min-h-11 items-center gap-2 border border-surface-control bg-surface px-3 text-sm font-semibold text-text-primary hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-sky-700 aria-disabled:opacity-50" :aria-disabled="isRemindingStudent || undefined" @click="sendStudentReminder(selectedStudent.id)">
+              <i class="pi pi-bell" aria-hidden="true" /> {{ isRemindingStudent ? 'Sending reminder…' : 'Remind student' }}
+            </button>
+            <p id="student-reminder-scope" class="mt-1.5 text-xs text-text-muted">Covers all unsubmitted weeks in the active semester.</p>
+          </div>
+          <p :class="studentReminderMessage ? ['mt-2 text-sm', studentReminderError ? 'text-rose-700' : 'text-emerald-700'] : 'sr-only'" role="status">{{ studentReminderMessage }}</p>
         </section>
-        <div class="mt-6 mb-3 flex items-center justify-between gap-3">
-          <h3 id="logbook-weekly-heading" tabindex="-1" class="font-semibold text-text-primary">Weekly logbooks</h3>
-          <NuxtLink :to="{ path: '/student', query: { id: selectedStudent.id }, hash: '#student-management' }" class="inline-flex shrink-0 items-center gap-2 text-sm font-semibold text-sky-700 underline-offset-4 hover:underline">
-            View reviews <i class="pi pi-arrow-right text-xs" aria-hidden="true" />
+        <div class="mb-2 mt-5 flex flex-wrap items-center justify-between gap-x-3">
+          <h3 id="logbook-weekly-heading" tabindex="-1" class="font-semibold text-text-primary">{{ statusFilter === 'awaiting' ? 'Weeks to review' : 'Weekly logbooks' }}</h3>
+          <NuxtLink v-if="statusFilter !== 'awaiting'" :to="studentReviewsTarget(selectedStudent.id)" class="inline-flex min-h-11 items-center gap-2 rounded-control text-sm font-semibold text-sky-700 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-sky-700">
+            Open student reviews <i class="pi pi-arrow-right text-xs" aria-hidden="true" />
           </NuxtLink>
         </div>
-        <div role="tablist" aria-labelledby="logbook-weekly-heading" class="mb-3 flex flex-wrap gap-1">
+        <div v-if="statusFilter !== 'awaiting'" role="tablist" aria-labelledby="logbook-weekly-heading" class="mb-3 flex flex-wrap gap-1">
           <button
             v-for="group in weeklyLogbookGroups"
             :id="`logbook-tab-${group.key}`"
@@ -255,7 +361,7 @@
             :aria-controls="`logbook-panel-${group.key}`"
             :aria-selected="activeWeekGroup?.key === group.key"
             :tabindex="activeWeekGroup?.key === group.key ? 0 : -1"
-            class="rounded-control inline-flex min-h-9 items-center gap-1.5 border px-2.5 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-sky-700"
+            class="rounded-control inline-flex min-h-11 items-center gap-1 border px-2 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-sky-700 sm:gap-1.5 sm:px-2.5"
             :class="activeWeekGroup?.key === group.key ? group.tabTone : 'border-transparent text-text-muted hover:bg-surface-hover hover:text-text-primary'"
             @click="selectWeekGroup(group.key)"
             @keydown="handleWeekTabKey($event, group.key)"
@@ -267,16 +373,16 @@
             >{{ group.entries.length }}</span>
           </button>
         </div>
-        <p role="status" aria-label="Week updates" :class="weekUpdateMessage ? 'mb-2 rounded-control bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900' : 'sr-only'">
-          {{ weekUpdateMessage }}
+        <p role="status" aria-label="Week updates" :class="weekUpdate ? ['mb-2 rounded-control px-3 py-2 text-xs font-medium', weekUpdate.error ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-900'] : 'sr-only'">
+          {{ weekUpdate?.text }}
         </p>
         <div
           v-for="group in weeklyLogbookGroups"
           v-show="activeWeekGroup?.key === group.key"
           :id="`logbook-panel-${group.key}`"
           :key="group.key"
-          role="tabpanel"
-          :aria-labelledby="`logbook-tab-${group.key}`"
+          :role="statusFilter === 'awaiting' ? 'region' : 'tabpanel'"
+          :aria-labelledby="statusFilter === 'awaiting' ? 'logbook-weekly-heading' : `logbook-tab-${group.key}`"
           tabindex="0"
           class="rounded-card overflow-hidden border border-surface-border focus-visible:ring-2 focus-visible:ring-sky-700"
         >
@@ -292,17 +398,18 @@
               >
                 <div class="min-w-0">
                   <p class="text-sm font-semibold text-text-primary">Week {{ entry.weekNumber }}</p>
-                  <p class="mt-1 text-xs leading-relaxed text-text-muted">Ends {{ entry.weekEndDate }}</p>
+                  <p class="mt-1 text-xs leading-relaxed text-text-muted">Ends <time :datetime="entry.weekEndDate">{{ formatWeekDate(entry.weekEndDate) }}</time></p>
                   <p v-if="entry.submittedAt" class="text-xs leading-relaxed text-text-muted">Submitted {{ formatDate(entry.submittedAt) }}</p>
+                  <p v-else-if="entry.reminderSent && !entry.isSubmitted" class="mt-1 flex items-center gap-1.5 text-xs text-text-muted"><i class="pi pi-bell text-[10px]" aria-hidden="true" /> Reminder sent</p>
                   <span v-if="entry.isStale" class="sr-only">Stale record</span>
                 </div>
-                <template v-if="!entry.isSubmitted && isSuperCoordinator">
+                <template v-if="statusFilter !== 'awaiting' && isActiveSemester && !entry.isSubmitted && isSuperCoordinator">
                   <button
                     type="button"
                     :popovertarget="`logbook-week-actions-${entry.id}`"
                     :aria-label="entry.isSubmitting ? `Saving week ${entry.weekNumber}` : `Actions for week ${entry.weekNumber}`"
                     :disabled="entry.isSubmitting"
-                    class="rounded-control inline-flex h-9 w-9 shrink-0 items-center justify-center text-text-muted hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-sky-700 disabled:opacity-50"
+                    class="rounded-control inline-flex h-11 w-11 shrink-0 items-center justify-center text-text-muted hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-sky-700 disabled:opacity-50"
                   >
                     <i class="pi pi-ellipsis-h text-sm" aria-hidden="true" />
                   </button>
@@ -312,19 +419,19 @@
                     class="logbook-week-actions rounded-control border border-surface-border bg-surface p-1 shadow-lg"
                     @keydown.esc.stop.prevent="closeWeekActions($event)"
                   >
-                    <button type="button" autofocus class="rounded-control flex min-h-9 w-full items-center gap-2 px-3 text-sm font-medium text-text-primary hover:bg-surface-hover focus-visible:bg-surface-hover" @click="submitFromWeekActions(entry, $event)">
-                      <i class="pi pi-check text-xs" aria-hidden="true" /> Mark done
+                    <button type="button" autofocus class="rounded-control flex min-h-11 w-full items-center gap-2 px-3 text-sm font-medium text-text-primary hover:bg-surface-hover focus-visible:bg-surface-hover" @click="submitFromWeekActions(entry, $event)">
+                      <i class="pi pi-check text-xs" aria-hidden="true" /> Mark as submitted
                     </button>
                   </div>
                 </template>
               </li>
             </ul>
             <div v-if="weekPageCount > 1" role="group" aria-label="Weekly logbook pages" class="flex flex-wrap items-center justify-between gap-1 border-t border-surface-border bg-surface-muted px-2 py-1.5 sm:px-3">
-              <button type="button" class="rounded-control min-h-9 px-2 text-xs font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-40" :disabled="currentWeekPage === 1" @click="goToWeekPage(currentWeekPage - 1)">
+               <button type="button" class="rounded-control min-h-11 px-2 text-xs font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-40" :disabled="currentWeekPage === 1" @click="goToWeekPage(currentWeekPage - 1)">
                 Previous
               </button>
               <p class="text-xs text-text-muted tabular-nums" aria-live="polite">Page {{ currentWeekPage }} of {{ weekPageCount }}</p>
-              <button type="button" class="rounded-control min-h-9 px-2 text-xs font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-40" :disabled="currentWeekPage === weekPageCount" @click="goToWeekPage(currentWeekPage + 1)">
+               <button type="button" class="rounded-control min-h-11 px-2 text-xs font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-40" :disabled="currentWeekPage === weekPageCount" @click="goToWeekPage(currentWeekPage + 1)">
                 Next
               </button>
             </div>
@@ -342,15 +449,23 @@ definePageMeta({
 })
 
 import Drawer from 'primevue/drawer'
+import Popover from 'primevue/popover'
 
 import { useCoordinatorPrivileges } from '~/composables/useCoordinatorPrivileges'
+import { formatIntraDurationLabel } from '~~/shared/utils/intra-duration'
 import { generateReport } from '~/utils/pdfGenerator'
+import type { Database } from '~/types/supabase'
+
+type SemesterOption = Pick<Database['public']['Tables']['semesters']['Row'], 'id' | 'name' | 'is_active'>
 
 type LogbookEntry = {
   id: number
   studentId: string
   studentName: string
   studentMatric: string
+  programmeCode?: string | null
+  programmeShortName?: string | null
+  durationWeeks?: number | null
   weekNumber: number
   weekEndDate: string
   isSubmitted: boolean
@@ -365,14 +480,37 @@ type LogbookEntry = {
 const { isSuperCoordinator } = useCoordinatorPrivileges()
 
 const route = useRoute()
+const supabase = useSupabaseClient<Database>()
+const semesters = ref<SemesterOption[]>([])
+const semesterFilter = ref('')
+const isLoadingSemesters = ref(true)
+const semesterError = ref('')
+const activeSemester = computed(() => semesters.value.find(semester => semester.is_active))
+const otherSemesters = computed(() => semesters.value.filter(semester => !semester.is_active))
+const selectedSemester = computed(() => semesterFilter.value
+  ? semesters.value.find(semester => String(semester.id) === semesterFilter.value)
+  : activeSemester.value)
+const isActiveSemester = computed(() => !semesterFilter.value && !!activeSemester.value && !semesterError.value)
+const activeSemesterLabel = computed(() => activeSemester.value
+  ? `${activeSemester.value.name} (active)`
+  : isLoadingSemesters.value || semesterError.value ? 'Active semester' : 'No active semester')
 const statusFilter = ref(route.query.review === 'awaiting' ? 'awaiting' : route.query.status === 'Late' ? 'Late' : 'all')
+const inAllStudentsQueue = computed(() => statusFilter.value !== 'Late' && statusFilter.value !== 'awaiting')
 const weekEnding = ref(typeof route.query.week_end === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(route.query.week_end) ? route.query.week_end : '')
-const logbooksUrl = () => {
+const durationFilter = ref<'all' | '18' | '24' | 'unset'>(
+  route.query.duration === '18' || route.query.duration === '24' || route.query.duration === 'unset'
+    ? route.query.duration : 'all'
+)
+const queueUrl = (awaitingReview: boolean) => {
   const params = new URLSearchParams()
-  if (statusFilter.value === 'awaiting') params.set('review', 'awaiting')
+  if (semesterFilter.value) params.set('semester_id', semesterFilter.value)
+  if (awaitingReview) params.set('review', 'awaiting')
   if (weekEnding.value) params.set('week_end', weekEnding.value)
+  if (durationFilter.value !== 'all') params.set('duration', durationFilter.value)
   return params.size ? `/api/logbooks?${params}` : '/api/logbooks'
 }
+const logbooksUrl = () => queueUrl(statusFilter.value === 'awaiting')
+const alternateQueueUrl = computed(() => isSuperCoordinator.value ? queueUrl(statusFilter.value !== 'awaiting') : null)
 const pageCache = usePageCache()
 const cachedLogbooks = pageCache.read<LogbookEntry[]>(logbooksUrl())
 const logbooks = ref<LogbookEntry[]>(cachedLogbooks || [])
@@ -380,8 +518,40 @@ const isLoading = ref(!cachedLogbooks)
 const isRefreshing = ref(false)
 const isRemindingAll = ref(false)
 const errorMessage = ref('')
+const reminderDialog = ref<HTMLDialogElement | null>(null)
+const reminderFeedback = ref<{ text: string; error?: boolean } | null>(null)
+const actionsPopover = ref<InstanceType<typeof Popover> | null>(null)
+const actionsButton = ref<HTMLButtonElement | null>(null)
+const actionsOpen = ref(false)
+
+const runPageAction = (action: () => void | Promise<void>) => {
+  actionsPopover.value?.hide()
+  actionsButton.value?.focus()
+  void action()
+}
 
 const searchQuery = ref('')
+const studentContext = (student: Pick<LogbookEntry, 'programmeCode' | 'programmeShortName' | 'durationWeeks'> & { entries?: LogbookEntry[] }) => {
+  const sample = student.entries?.[0]
+  const code = student.programmeCode ?? sample?.programmeCode ?? null
+  const shortName = student.programmeShortName ?? sample?.programmeShortName ?? null
+  const programme = [code?.trim(), shortName?.trim()].filter(Boolean).join(' · ')
+  const mode = formatIntraDurationLabel(student.durationWeeks ?? sample?.durationWeeks)
+  return programme ? `${programme} · ${mode}` : mode
+}
+
+const emptyMessage = computed(() => {
+  if (searchQuery.value.trim() || durationFilter.value !== 'all' || (inAllStudentsQueue.value && statusFilter.value !== 'all')) return 'No logbook records match your filters.'
+  if (statusFilter.value === 'Late') return 'No overdue logbooks in this view.'
+  if (statusFilter.value === 'awaiting') return 'No logbooks are awaiting review in this view.'
+  if (weekEnding.value) return 'No logbook records match your filters.'
+  if (!selectedSemester.value && !semesterFilter.value && !isLoadingSemesters.value && !semesterError.value) {
+    return otherSemesters.value.length ? 'No semester is currently active. Select another semester to view its logbooks.' : 'No semesters are available.'
+  }
+  return selectedSemester.value
+    ? `No logbook records found for ${selectedSemester.value.name}.`
+    : 'No logbook records found for the selected semester.'
+})
 const pageSize = ref(15)
 const pageSizeOptions = [10, 15, 20, 50]
 const currentPage = ref(1)
@@ -392,7 +562,7 @@ const drawerTrigger = ref<HTMLElement | null>(null)
 const isRemindingStudent = ref(false)
 const studentReminderMessage = ref('')
 const studentReminderError = ref(false)
-const weekUpdateMessage = ref('')
+const weekUpdate = ref<{ text: string; error?: boolean } | null>(null)
 const selectedWeekGroupKey = ref<string | null>(null)
 const weekPageSize = 5
 const weekPage = ref(1)
@@ -402,20 +572,74 @@ const openStudent = (id: string, event: MouseEvent) => {
   selectedStudentId.value = id
   studentReminderMessage.value = ''
   studentReminderError.value = false
-  weekUpdateMessage.value = ''
+  weekUpdate.value = null
   selectedWeekGroupKey.value = null
   weekPage.value = 1
   drawerVisible.value = true
 }
 
-watch([statusFilter, searchQuery, weekEnding], () => {
+const restoreDrawerFocus = () => {
+  if (drawerTrigger.value?.isConnected) drawerTrigger.value.focus()
+  else logbookPanel.value?.querySelector<HTMLButtonElement>('.logbook-queue-button[aria-pressed="true"]')?.focus()
+}
+
+const studentReviewsTarget = (id: string) => ({
+  path: '/student',
+  query: { id, ...(semesterFilter.value ? { semester_id: semesterFilter.value } : {}) },
+  hash: '#weekly-logbooks'
+})
+
+watch([statusFilter, searchQuery, weekEnding, durationFilter], () => {
   currentPage.value = 1
 })
 watch(logbooksUrl, () => { void loadLogbooks(true) })
+watch(alternateQueueUrl, () => { void loadAlternateQueue() })
 
 watch(pageSize, () => {
   currentPage.value = 1
 })
+
+const changeSemester = () => {
+  currentPage.value = 1
+  weekEnding.value = ''
+  drawerVisible.value = false
+}
+
+const loadSemesters = async () => {
+  isLoadingSemesters.value = true
+  semesterError.value = ''
+  try {
+    const { data, error } = await supabase
+      .from('semesters')
+      .select('id, name, is_active')
+      .order('start_date', { ascending: false })
+      .order('id', { ascending: false })
+    if (error) throw error
+    semesters.value = data || []
+    if (semesterFilter.value && !otherSemesters.value.some(semester => String(semester.id) === semesterFilter.value)) {
+      semesterFilter.value = ''
+      changeSemester()
+    }
+  } catch {
+    semesterError.value = 'Unable to load semester options. Use Refresh to try again.'
+  } finally {
+    isLoadingSemesters.value = false
+  }
+}
+
+const refreshLogbooks = async () => {
+  await Promise.all([loadSemesters(), loadLogbooks(true), loadAlternateQueue(true)])
+}
+
+const loadAlternateQueue = async (force = false) => {
+  const url = alternateQueueUrl.value
+  if (!url) return
+  try {
+    await pageCache.fetch<LogbookEntry[]>(url, { force })
+  } catch {
+    // A missing preview count shouldn't block the selected queue.
+  }
+}
 
 const loadLogbooks = async (force = false) => {
   isRefreshing.value = true
@@ -439,18 +663,21 @@ const loadLogbooks = async (force = false) => {
 }
 
 const sendStudentReminder = async (studentId: string) => {
+  if (!isActiveSemester.value || isRemindingStudent.value) return
+  const url = logbooksUrl()
   isRemindingStudent.value = true
   studentReminderMessage.value = ''
   studentReminderError.value = false
   try {
     const result = await $fetch<{ entryIds: number[] }>(`/api/logbooks/student/${encodeURIComponent(studentId)}/reminder`, { method: 'POST' })
-    pageCache.invalidate('/api/logbooks')
+    pageCache.invalidate(['/api/logbooks', url])
+    if (logbooksUrl() !== url) return
     for (const entry of logbooks.value) {
       if (result.entryIds.includes(entry.id)) entry.reminderSent = true
     }
     if (selectedStudentId.value === studentId) studentReminderMessage.value = 'Reminder sent.'
   } catch (error: any) {
-    if (selectedStudentId.value === studentId) {
+    if (logbooksUrl() === url && selectedStudentId.value === studentId) {
       studentReminderError.value = true
       studentReminderMessage.value = error?.data?.statusMessage || 'Failed to send reminder.'
     }
@@ -460,15 +687,20 @@ const sendStudentReminder = async (studentId: string) => {
 }
 
 const markSubmitted = async (entry: LogbookEntry) => {
+  if (!isActiveSemester.value || !isSuperCoordinator.value || entry.isSubmitted || entry.isSubmitting) return false
   entry.isSubmitting = true
+  const url = logbooksUrl()
+  const reviewUrl = queueUrl(true)
   try {
     await $fetch(`/api/logbooks/${entry.id}/submit`, { method: 'POST' })
-    pageCache.invalidate(['/api/logbooks', logbooksUrl(), '/api/dashboard'])
+    pageCache.invalidate(['/api/logbooks', url, '/api/logbooks?review=awaiting', reviewUrl, '/api/dashboard'])
     entry.isSubmitted = true
     entry.submittedAt = new Date().toISOString()
     entry.statusLabel = 'Submitted'
-  } catch (error: any) {
-    alert('Failed to mark as submitted')
+    void loadAlternateQueue(true)
+    return true
+  } catch {
+    return false
   } finally {
     entry.isSubmitting = false
   }
@@ -488,10 +720,14 @@ const submitFromWeekActions = async (entry: LogbookEntry, event: MouseEvent) => 
   const index = group?.entries.findIndex(week => week.id === entry.id) ?? 0
   button.closest<HTMLElement>('[popover]')?.hidePopover()
   row?.focus({ preventScroll: true })
-  await markSubmitted(entry)
-  if (!entry.isSubmitted || !drawerVisible.value || selectedStudentId.value !== entry.studentId) return
+  weekUpdate.value = null
+  const submitted = await markSubmitted(entry)
+  if (!drawerVisible.value || selectedStudentId.value !== entry.studentId) return
 
-  weekUpdateMessage.value = `Week ${entry.weekNumber} marked as submitted.`
+  weekUpdate.value = submitted
+    ? { text: `Week ${entry.weekNumber} marked as submitted.` }
+    : { text: `Could not mark week ${entry.weekNumber} as submitted. Try again.`, error: true }
+  if (!submitted) return
   await nextTick()
   if (row && !row.isConnected && document.activeElement === document.body) {
     const active = activeWeekGroup.value
@@ -505,15 +741,29 @@ const submitFromWeekActions = async (entry: LogbookEntry, event: MouseEvent) => 
   }
 }
 
+const canSendReminders = () => isActiveSemester.value && statusFilter.value !== 'awaiting' && !isLoading.value && !errorMessage.value && !isRemindingAll.value
+
+const openReminderDialog = () => {
+  if (canSendReminders()) reminderDialog.value?.showModal()
+}
+
 const remindAll = async () => {
+  reminderDialog.value?.close()
+  if (!canSendReminders()) return
+  const url = logbooksUrl()
   isRemindingAll.value = true
+  reminderFeedback.value = null
   try {
     const result = await $fetch<{ reminded: number }>('/api/logbooks/remind-all', { method: 'POST' })
-    pageCache.invalidate('/api/logbooks')
-    alert(`Reminders sent to ${result.reminded} student(s)`)
-    await loadLogbooks()
+    pageCache.invalidate(['/api/logbooks', url])
+    reminderFeedback.value = {
+      text: result.reminded === 0
+        ? 'No reminders were needed.'
+        : `${result.reminded} ${result.reminded === 1 ? 'reminder' : 'reminders'} sent.`
+    }
+    if (logbooksUrl() === url) await loadLogbooks()
   } catch {
-    alert('Failed to send bulk reminders')
+    reminderFeedback.value = { text: 'Unable to send reminders. Please try again.', error: true }
   } finally {
     isRemindingAll.value = false
   }
@@ -531,29 +781,63 @@ const filteredLogbooks = computed(() => searchedLogbooks.value.filter(entry => {
   return matchesStatus && (!weekEnding.value || entry.weekEndDate === weekEnding.value)
 }))
 
-const overdueCount = computed(() => searchedLogbooks.value.filter(entry => entry.statusLabel === 'Late').length)
+const currentQueueEntries = computed(() => isLoading.value || errorMessage.value ? undefined : logbooks.value)
+const alternateQueueEntries = computed(() => alternateQueueUrl.value ? pageCache.read<LogbookEntry[]>(alternateQueueUrl.value) : undefined)
+const overdueCount = computed(() => {
+  const entries = statusFilter.value === 'awaiting' ? alternateQueueEntries.value : currentQueueEntries.value
+  return entries?.filter(entry => entry.statusLabel === 'Late').length
+})
+const reviewCount = computed(() => (statusFilter.value === 'awaiting' ? currentQueueEntries.value : alternateQueueEntries.value)?.length)
 
 const students = computed(() => {
-  const grouped = new Map<string, { id: string, name: string, matric: string, entries: LogbookEntry[], submitted: number, outstanding: number }>()
-  for (const entry of weekEnding.value || statusFilter.value === 'Late' ? filteredLogbooks.value : logbooks.value) {
+  const grouped = new Map<string, {
+    id: string
+    name: string
+    matric: string
+    programmeCode: string | null | undefined
+    programmeShortName: string | null | undefined
+    durationWeeks: number | null | undefined
+    entries: LogbookEntry[]
+    submitted: number
+    outstanding: number
+    overdue: number
+  }>()
+  for (const entry of logbooks.value) {
+    if (weekEnding.value && entry.weekEndDate !== weekEnding.value) continue
     let student = grouped.get(entry.studentId)
     if (!student) {
-      student = { id: entry.studentId, name: entry.studentName, matric: entry.studentMatric, entries: [], submitted: 0, outstanding: 0 }
+      student = {
+        id: entry.studentId,
+        name: entry.studentName,
+        matric: entry.studentMatric,
+        programmeCode: entry.programmeCode,
+        programmeShortName: entry.programmeShortName,
+        durationWeeks: entry.durationWeeks,
+        entries: [],
+        submitted: 0,
+        outstanding: 0,
+        overdue: 0
+      }
       grouped.set(entry.studentId, student)
     }
     student.entries.push(entry)
     if (entry.statusLabel === 'Submitted') student.submitted++
     if (entry.statusLabel === 'Late' || entry.statusLabel === 'Not Submitted') student.outstanding++
+    if (entry.statusLabel === 'Late') student.overdue++
   }
   return Array.from(grouped.values()).map(student => ({ ...student, entries: student.entries.sort((a, b) => a.weekNumber - b.weekNumber) }))
 })
 const filteredStudents = computed(() => {
   const matchingIds = new Set(filteredLogbooks.value.map(entry => entry.studentId))
-  return students.value.filter(student => matchingIds.has(student.id))
+  const matching = students.value.filter(student => matchingIds.has(student.id))
+  return statusFilter.value === 'Late' ? matching.sort((a, b) => b.overdue - a.overdue) : matching
 })
 const selectedStudent = computed(() => students.value.find(student => student.id === selectedStudentId.value))
 const weeklyLogbookGroups = computed(() => {
   const entries = selectedStudent.value?.entries ?? []
+  if (statusFilter.value === 'awaiting') {
+    return [{ key: 'review', label: 'Awaiting review', tabTone: '', countTone: '', entries }]
+  }
   return [
     { key: 'overdue', status: 'Late', label: 'Overdue', tabTone: 'border-amber-300 bg-amber-100 text-amber-900', countTone: 'bg-amber-300' },
     { key: 'outstanding', status: 'Not Submitted', label: 'Not submitted', tabTone: 'border-blue-300 bg-blue-100 text-blue-900', countTone: 'bg-blue-200' },
@@ -641,6 +925,12 @@ const formatDate = (value: string) => {
   })
 }
 
+const weekDateFormatter = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' })
+const formatWeekDate = (value: string) => {
+  const date = new Date(`${value}T00:00:00Z`)
+  return Number.isNaN(date.getTime()) ? value : weekDateFormatter.format(date)
+}
+
 const generatePDF = () => {
   const tableData = filteredLogbooks.value.map(entry => [
     entry.studentName,
@@ -655,14 +945,44 @@ const generatePDF = () => {
     ['Student Name', 'ID', 'Week', 'End Date', 'Status'],
     tableData,
     'INTRA_Compliance_Report.pdf',
-    { styles: { fontSize: 8 } }
+    { subtitle: selectedSemester.value?.name, styles: { fontSize: 8 } }
   )
 }
 
-onMounted(async () => {
-  await loadLogbooks()
+onMounted(() => {
+  void Promise.all([loadSemesters(), loadLogbooks(), loadAlternateQueue()])
 })
 </script>
+
+<style scoped>
+.logbook-queue-button {
+  @apply rounded-control inline-flex min-h-11 items-center gap-2 border border-transparent px-2.5 text-sm font-semibold text-text-muted hover:bg-surface-hover hover:text-text-primary focus-visible:ring-2 focus-visible:ring-sky-700 sm:px-3;
+}
+
+.logbook-queue-button[aria-pressed='true'] {
+  @apply border-sky-200 bg-sky-50 text-sky-900;
+}
+
+.logbook-table-header > th {
+  @apply py-3 text-xs;
+}
+
+.logbook-progress-track {
+  @apply mt-1.5 h-1.5 max-w-40 overflow-hidden rounded-full bg-slate-200;
+}
+
+.logbook-progress-track > div {
+  @apply h-full rounded-full;
+}
+
+.logbook-overdue-badge {
+  @apply inline-flex whitespace-nowrap rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold tabular-nums text-amber-900;
+}
+
+.logbook-view-button {
+  @apply rounded-control inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap px-2 text-sm font-semibold text-sky-700 hover:bg-sky-50 hover:text-sky-900 focus-visible:ring-2 focus-visible:ring-sky-700 md:min-h-9;
+}
+</style>
 
 <style>
 @supports (position-area: block-end span-inline-start) {

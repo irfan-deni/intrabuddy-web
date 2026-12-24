@@ -1,4 +1,5 @@
 import { serverSupabaseClient } from '~~/server/utils/supabase-server'
+import { isIntraDurationWeeks } from '~~/shared/utils/intra-duration'
 import type { Database } from '~/types/supabase'
 
 export default defineEventHandler(async (event) => {
@@ -8,20 +9,22 @@ export default defineEventHandler(async (event) => {
     const supabase = await serverSupabaseClient<Database>(event)
 
     // Determine target semester from query param
-    const { semester_id, checklist } = getQuery(event)
+    const { semester_id, checklist, duration } = getQuery(event)
     const allSemesters = semester_id === 'all'
     const semesterId = semester_id && !allSemesters ? positiveId(semester_id, 'semester ID') : null
     const missingChecklist = checklist === 'missing' && !allSemesters
+    const durationFilter = duration === '18' || duration === '24' ? Number(duration) : duration === 'unset' ? 'unset' : null
     // Inner joins apply semester filtering within the profile query rather than
     // waiting for semester and enrollment ID requests before loading profiles.
-    const studentFields = 'id, full_name, student_id, email, phone_number, applications:job_applications!job_applications_student_id_fkey(status, semester_id), checklists:student_checklists!student_checklists_student_id_fkey(is_completed, checklist_item_id), documents:digital_wallet_items!digital_wallet_items_student_id_fkey(id)' as const
+    const studentFields = 'id, full_name, student_id, email, phone_number, programme_code, programme_short_name, applications:job_applications!job_applications_student_id_fkey(id, company_name, status, semester_id), checklists:student_checklists!student_checklists_student_id_fkey(is_completed, checklist_item_id), documents:digital_wallet_items!digital_wallet_items_student_id_fkey(id)' as const
     const profiles = supabase.from('users')
+    const durationEnrollmentFields = 'semester_id, is_registered, duration_weeks, semester:semesters(is_active)'
     const profileQuery = allSemesters
-      ? profiles.select(studentFields).eq('role', 'student')
+      ? profiles.select(durationFilter !== null ? `${studentFields}, enrollment:student_semesters(${durationEnrollmentFields})` : studentFields).eq('role', 'student')
       : semesterId
-        ? profiles.select(`${studentFields}, enrollment:student_semesters!inner(semester_id)`)
+        ? profiles.select(`${studentFields}, enrollment:student_semesters!inner(semester_id, is_registered, duration_weeks)`)
           .eq('role', 'student').eq('enrollment.semester_id', semesterId)
-        : profiles.select(`${studentFields}, enrollment:student_semesters!inner(semester_id, semester:semesters!inner(is_active))`)
+        : profiles.select(`${studentFields}, enrollment:student_semesters!inner(semester_id, is_registered, duration_weeks, semester:semesters!inner(is_active))`)
           .eq('role', 'student').eq('enrollment.semester.is_active', true)
 
     const { data: studentsData, error: studentsError } = await profileQuery
@@ -48,7 +51,18 @@ export default defineEventHandler(async (event) => {
     // Related rows arrive grouped by the database, so each is inspected only
     // for its owning student rather than rescanning whole tables per student.
     const results = (studentsData || []).flatMap(student => {
-      const studentSemesterId = semesterId ?? ('enrollment' in student ? student.enrollment[0]?.semester_id : undefined)
+      const enrollments = 'enrollment' in student ? student.enrollment : []
+      // In the all-semesters view, base the mode on the active enrollment when
+      // available, since duration belongs to an enrollment rather than a student.
+      const enrollment = semesterId
+        ? enrollments[0]
+        : enrollments.find(row => 'semester' in row && row.semester?.is_active === true) ?? enrollments[0]
+      const studentSemesterId = semesterId ?? enrollment?.semester_id
+      const durationWeeks = enrollment && 'duration_weeks' in enrollment && isIntraDurationWeeks(enrollment.duration_weeks)
+        ? enrollment.duration_weeks
+        : null
+      if (durationFilter === 'unset' && durationWeeks !== null) return []
+      if (isIntraDurationWeeks(durationFilter) && durationWeeks !== durationFilter) return []
       const apps = (student.applications || []).filter(app => allSemesters || app.semester_id === studentSemesterId)
       const placementStatus = apps.some(app => app.status === 'Accepted') ? 'Accepted'
         : apps.some(app => app.status === 'Interview') ? 'Interview'
@@ -68,7 +82,16 @@ export default defineEventHandler(async (event) => {
         student_id: student.student_id,
         email: student.email,
         phone_number: student.phone_number,
+        programme_code: student.programme_code,
+        programme_short_name: student.programme_short_name,
+        duration_weeks: durationWeeks,
+        is_registered: allSemesters ? null : enrollment?.is_registered ?? null,
         placementStatus,
+        placementApplications: placementStatus === 'Accepted' ? [] : apps.map(app => ({
+          id: app.id,
+          companyName: app.company_name,
+          status: app.status || 'Pending'
+        })),
         completionPercent,
         documentCount
       }]

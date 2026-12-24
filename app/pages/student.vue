@@ -32,19 +32,37 @@
         >
           <i aria-hidden="true" class="pi pi-bell"></i> Send Alert
         </button>
+        <button
+          v-if="canManageStudent"
+          type="button"
+          aria-haspopup="dialog"
+          :disabled="isLoading"
+          class="rounded-control inline-flex min-h-11 items-center gap-2 whitespace-nowrap border border-surface-control bg-surface px-4 text-sm font-semibold text-slate-800 transition-colors hover:bg-surface-hover disabled:opacity-50"
+          @click="openManagementDialog"
+        >
+          <i aria-hidden="true" class="pi pi-cog"></i> Manage student
+        </button>
       </template>
     </PortalPageHeader>
 
     <div v-if="errorMessage" class="rounded-card p-4 bg-rose-50 border border-rose-100 text-rose-700 text-[10px] font-black uppercase tracking-widest">
       {{ errorMessage }}
     </div>
+    <p v-if="managementError" role="alert" class="text-sm text-rose-700">{{ managementError }}</p>
 
     <div v-if="!studentId" class="rounded-card bg-surface py-20 text-center border-2 border-dashed border-surface-border">
       <i class="pi pi-user-plus text-4xl mb-4 text-stone-100"></i>
       <p class="text-[10px] font-black text-text-muted uppercase tracking-widest">No Student Selected</p>
     </div>
 
-    <div v-else class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
+    <StudentAcademicInternshipDetails
+      v-if="studentId && management && !isLoading && !errorMessage"
+      :academic-profile="management.academicProfile"
+      :internship-details="management.internshipDetails"
+      :semester-name="management.semesters.find(semester => semester.id === management?.semesterId)?.name ?? null"
+    />
+
+    <div v-if="studentId" class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
       <!-- Sidebar Info -->
       <div class="lg:col-span-4 space-y-6 lg:space-y-8">
         <article class="rounded-card bg-surface p-4 md:p-6 lg:p-8 border border-surface-border shadow-sm relative">
@@ -104,7 +122,6 @@
           </ul>
           <p v-if="walletError" role="alert" class="mt-4 text-xs text-rose-700">{{ walletError }}</p>
         </article>
-        <StudentManagementPanel v-if="studentId" :key="studentId" ref="managementPanel" :student-id="studentId" @loaded="managementLoaded" @changed="loadStudentData" />
       </div>
 
       <!-- Main Activity -->
@@ -150,7 +167,7 @@
           </ul>
         </article>
 
-        <StudentLogbooks v-if="studentId" :key="studentId" :student-id="studentId" :logbooks="management?.logbooks ?? logbookEntries" :management="management" :loading="isLoading" @changed="refreshManagement" />
+        <StudentLogbooks v-if="studentId" :key="studentId" :student-id="studentId" :logbooks="management?.logbooks ?? logbookEntries" :management="management" :loading="isLoading" @changed="refreshManagement()" />
       </div>
     <div v-if="walletPreviewUrl" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4" @click.self="closeWalletPreview">
       <div role="dialog" aria-modal="true" aria-labelledby="wallet-preview-title" class="rounded-dialog bg-surface w-full max-w-5xl h-[85dvh] flex flex-col p-4 sm:p-6">
@@ -253,6 +270,24 @@
       </div>
     </div>
     </div>
+    <dialog
+      ref="managementDialog"
+      aria-labelledby="student-management-title"
+      class="app-surface-ui rounded-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto border border-surface-border bg-surface p-4 text-slate-800 shadow-2xl backdrop:bg-slate-900/80 sm:p-6"
+      @close="isManagementOpen = false"
+    >
+      <div class="mb-4 flex items-center justify-between gap-4">
+        <h2 id="student-management-title" class="text-lg font-bold">Student Management</h2>
+        <button type="button" autofocus class="rounded-control px-4 py-2 text-sm font-bold hover:bg-surface-hover" @click="managementDialog?.close()">Close</button>
+      </div>
+      <StudentManagementPanel
+        v-if="isManagementOpen && studentId"
+        :key="studentId"
+        :student-id="studentId"
+        :management="management"
+        :refresh="refreshContactManagement"
+      />
+    </dialog>
   </div>
 </template>
 
@@ -285,22 +320,26 @@ const route = useRoute()
 const { isSuperCoordinator } = useCoordinatorPrivileges()
 const management = ref<StudentManagement | null>(null)
 const selectedSemesterId = ref<number | null>(null)
-const managementPanel = ref<{ refresh: () => Promise<void>; selectSemester: (id: number) => Promise<void> } | null>(null)
-const refreshManagement = () => { void managementPanel.value?.refresh() }
-const changeSemester = () => { if (selectedSemesterId.value !== null) void managementPanel.value?.selectSemester(selectedSemesterId.value) }
+const managementError = ref('')
+const managementDialog = ref<HTMLDialogElement | null>(null)
+const isManagementOpen = ref(false)
+const canManageStudent = computed(() => !!(management.value?.capabilities.editContact || management.value?.capabilities.correctRecords))
+const openManagementDialog = () => {
+  if (isLoading.value || !canManageStudent.value || !managementDialog.value) return
+  isManagementOpen.value = true
+  managementDialog.value.showModal()
+}
 const canCorrectChecklist = (item: ChecklistItem) => !!management.value?.capabilities.correctRecords && item.semester_id === management.value.semesterId
 const canCorrectApplication = (item: ApplicationRow) => !!management.value?.capabilities.correctRecords &&
   (item.semester_id === management.value.semesterId || (item.semester_id === null && isSuperCoordinator.value))
-const managementLoaded = (value: StudentManagement | null) => {
-  closeWalletPreview()
-  management.value = value
-  if (value) selectedSemesterId.value = value.semesterId
-  showChecklistOverride.value = false
-  showAppOverride.value = false
-  if (value) void loadStudentData()
-}
 
 const studentId = computed(() => route.query.id as string || null)
+const requestedSemesterId = computed(() => {
+  const value = route.query.semester_id
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) return null
+  const id = Number(value)
+  return Number.isSafeInteger(id) ? id : null
+})
 
 const isLoading = ref(false)
 const errorMessage = ref('')
@@ -369,51 +408,95 @@ const appOverrideTarget = ref<ApplicationRow | null>(null)
 const appOverrideStatus = ref('Pending')
 const appOverrideReason = ref('')
 
-const loadStudentData = async () => {
-  if (!studentId.value) return
+let managementRequest = 0
+const loadManagement = async (id: string, semesterId: number | null, request: number) => {
+  try {
+    const data = await $fetch<StudentManagement>(`/api/students/${encodeURIComponent(id)}/management`, {
+      query: semesterId === null ? {} : { semester_id: semesterId }
+    })
+    if (request === managementRequest) {
+      management.value = data
+      selectedSemesterId.value = data.semesterId
+    }
+    return data.semesterId
+  } catch {
+    if (request === managementRequest) {
+      management.value = null
+      managementError.value = 'Unable to load academic, internship, or management details. Records remain read-only.'
+    }
+    return semesterId
+  }
+}
+
+const refreshManagement = async (semesterId = selectedSemesterId.value) => {
+  const request = ++managementRequest
+  const id = studentId.value
+  managementError.value = ''
+  if (!id) {
+    isLoading.value = false
+    errorMessage.value = ''
+    return
+  }
 
   isLoading.value = true
+  closeWalletPreview()
+  showChecklistOverride.value = false
+  showAppOverride.value = false
+  await loadStudentData(id, loadManagement(id, semesterId, request), request)
+}
+
+const changeSemester = () => {
+  if (selectedSemesterId.value !== null) void refreshManagement(selectedSemesterId.value)
+}
+
+const refreshContactManagement = async (id: string, semesterId: number | null) => {
+  if (id === studentId.value && semesterId === selectedSemesterId.value) await refreshManagement()
+}
+
+const loadStudentData = async (id: string, semester: Promise<number | null>, request: number) => {
   errorMessage.value = ''
-  studentNumber.value = null
   checklists.value = []
   applications.value = []
   logbookEntries.value = []
   walletItems.value = []
 
   try {
-    const [profileRes, chkRes, appRes, logRes, walletRes] = await Promise.all([
-      supabase.from('users').select('full_name, student_id').eq('id', studentId.value).single(),
-      supabase.from('student_checklists').select('id, is_completed, checklist_item_id, override_reason, updated_by_admin').eq('student_id', studentId.value),
-      supabase.from('job_applications').select('*').eq('student_id', studentId.value).order('application_date', { ascending: false }),
-      supabase.from('weekly_logbook_tracking').select('*').eq('student_id', studentId.value).order('week_number', { ascending: true }),
-      supabase.from('digital_wallet_items').select('*').eq('student_id', studentId.value).order('uploaded_at', { ascending: false })
+    const [profileRes, chkRes, appRes, logRes, walletRes, semesterId] = await Promise.all([
+      supabase.from('users').select('full_name, student_id').eq('id', id).single(),
+      supabase.from('student_checklists').select('id, is_completed, checklist_item_id, override_reason, updated_by_admin').eq('student_id', id),
+      supabase.from('job_applications').select('*').eq('student_id', id).order('application_date', { ascending: false }),
+      supabase.from('weekly_logbook_tracking').select('*').eq('student_id', id).order('week_number', { ascending: true }),
+      supabase.from('digital_wallet_items').select('*').eq('student_id', id).order('uploaded_at', { ascending: false }),
+      semester
     ])
+    if (request !== managementRequest) return
 
     studentName.value = profileRes.data?.full_name || 'Unknown Student'
     studentNumber.value = profileRes.data?.student_id || null
 
-    if (appRes.data) applications.value = (appRes.data as ApplicationRow[]).filter(a => !management.value?.semesterId || a.semester_id === management.value.semesterId || a.semester_id == null)
-    if (logRes.data) logbookEntries.value = (logRes.data as LogbookRow[]).filter(l => !management.value?.semesterId || l.semester_id === management.value.semesterId)
+    if (appRes.data) applications.value = (appRes.data as ApplicationRow[]).filter(a => semesterId === null || a.semester_id === semesterId || a.semester_id == null)
+    if (logRes.data) logbookEntries.value = (logRes.data as LogbookRow[]).filter(l => semesterId === null || l.semester_id === semesterId)
     if (walletRes.data) walletItems.value = walletRes.data as WalletItemRow[]
 
     if (chkRes.data) {
       const templateIds = chkRes.data.map(c => c.checklist_item_id).filter(Boolean) as number[]
       if (templateIds.length > 0) {
         const { data: templates } = await supabase.from('checklist_templates').select('id, title, semester_id').in('id', templateIds)
+        if (request !== managementRequest) return
         const templateMap = new Map(templates?.map(template => [template.id, template]))
         checklists.value = chkRes.data.map(c => ({
           id: c.id,
           title: templateMap.get(c.checklist_item_id || 0)?.title || 'Task',
           is_completed: c.is_completed,
           semester_id: templateMap.get(c.checklist_item_id || 0)?.semester_id ?? null
-        })).filter(c => !management.value?.semesterId || c.semester_id === management.value.semesterId)
+        })).filter(c => semesterId === null || c.semester_id === semesterId)
       }
     }
 
-  } catch (error: any) {
-    errorMessage.value = 'Sync failed'
+  } catch {
+    if (request === managementRequest) errorMessage.value = 'Sync failed'
   } finally {
-    isLoading.value = false
+    if (request === managementRequest) isLoading.value = false
   }
 }
 
@@ -435,11 +518,10 @@ const confirmChecklistOverride = async () => {
     })
     showChecklistOverride.value = false
     pageCache.clear()
-    await loadStudentData()
-    await managementPanel.value?.refresh()
+    await refreshManagement()
   } catch (error: any) {
     alert(error?.data?.statusMessage || 'Override failed')
-    await managementPanel.value?.refresh()
+    await refreshManagement()
   } finally {
     isSavingOverride.value = false
   }
@@ -463,11 +545,10 @@ const confirmAppOverride = async () => {
     })
     showAppOverride.value = false
     pageCache.clear()
-    await loadStudentData()
-    await managementPanel.value?.refresh()
+    await refreshManagement()
   } catch (error: any) {
     alert(error?.data?.statusMessage || 'Override failed')
-    await managementPanel.value?.refresh()
+    await refreshManagement()
   } finally {
     isSavingOverride.value = false
   }
@@ -563,9 +644,16 @@ const downloadStudentProfile = () => {
   )
 }
 
-onMounted(async () => {
-  await loadStudentData()
+onMounted(() => { void refreshManagement(requestedSemesterId.value) })
+watch([studentId, requestedSemesterId], () => {
+  closeWalletPreview()
+  managementDialog.value?.close()
+  isManagementOpen.value = false
+  management.value = null
+  selectedSemesterId.value = null
+  studentName.value = ''
+  studentNumber.value = null
+  void refreshManagement(requestedSemesterId.value)
 })
-watch(studentId, () => { closeWalletPreview(); management.value = null; selectedSemesterId.value = null; studentName.value = ''; void loadStudentData() })
 onBeforeUnmount(closeWalletPreview)
 </script>

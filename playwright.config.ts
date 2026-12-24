@@ -25,6 +25,7 @@ export default defineConfig({
     command: 'npm run dev -- --port 3100',
     env: {
       NUXT_SSR: 'false',
+      NUXT_DEVTOOLS_ENABLED: 'false',
       SUPABASE_URL: 'https://intrabuddy-test.supabase.co',
       SUPABASE_KEY: 'test-public-key',
       NUXT_PUBLIC_SUPABASE_URL: 'https://intrabuddy-test.supabase.co',

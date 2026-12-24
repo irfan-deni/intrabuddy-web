@@ -15,7 +15,7 @@ try {
   if (!ready) throw new Error('Test PostgreSQL did not become ready')
   sql(readFileSync('__tests__/fixtures/student-management-schema.sql', 'utf8'))
   const migrations = readdirSync('supabase/migrations')
-  for (const suffix of ['_coordinator_student_management.sql', '_super_coordinator_student_management.sql']) {
+  for (const suffix of ['_coordinator_student_management.sql', '_super_coordinator_student_management.sql', '_student_academic_and_internship_details.sql']) {
     const migration = migrations.find(name => name.endsWith(suffix))
     if (!migration) throw new Error(`Student management migration not found: ${suffix}`)
     sql(readFileSync(`supabase/migrations/${migration}`, 'utf8'))

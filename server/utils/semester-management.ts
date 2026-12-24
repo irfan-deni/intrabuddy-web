@@ -6,6 +6,9 @@ type SemesterRecord = Pick<Database['public']['Tables']['semesters']['Row'], 'id
 
 export type SemesterCounts = {
   students: number
+  students18Weeks: number
+  students24Weeks: number
+  studentsUnsetDuration: number
   templates: number
   logbooks: number
   applications: number
@@ -31,16 +34,27 @@ const countFor = async (
   return count || 0
 }
 
+const countEnrollments = async (db: SemesterDb, semesterId: number, durationWeeks: 18 | 24 | null) => {
+  let query = db.from('student_semesters').select('*', { count: 'exact', head: true }).eq('semester_id', semesterId)
+  query = durationWeeks === null ? query.is('duration_weeks', null) : query.eq('duration_weeks', durationWeeks)
+  const { count, error } = await query
+  if (error) throw error
+  return count || 0
+}
+
 export const getSemesterCounts = async (db: SemesterDb, semesterId: number): Promise<SemesterCounts> => {
-  const [students, templates, logbooks, applications, audits] = await Promise.all([
+  const [students, students18Weeks, students24Weeks, studentsUnsetDuration, templates, logbooks, applications, audits] = await Promise.all([
     countFor(db, 'student_semesters', semesterId),
+    countEnrollments(db, semesterId, 18),
+    countEnrollments(db, semesterId, 24),
+    countEnrollments(db, semesterId, null),
     countFor(db, 'checklist_templates', semesterId),
     countFor(db, 'weekly_logbook_tracking', semesterId),
     countFor(db, 'job_applications', semesterId),
     countFor(db, 'student_management_audit', semesterId)
   ])
 
-  return { students, templates, logbooks, applications, audits }
+  return { students, students18Weeks, students24Weeks, studentsUnsetDuration, templates, logbooks, applications, audits }
 }
 
 const listSentence = (items: string[]) => {

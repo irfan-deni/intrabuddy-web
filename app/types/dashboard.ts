@@ -27,6 +27,7 @@ export type DashboardResponse = {
   unplacedStudents: number
   placementPercentage: number | null
   studentsMissingChecklists: number
+  durationCounts?: { '18': number; '24': number; unset: number }
   overdueLogbooks: number
   reviewQueue?: { count: number | null }
   logbookSummary: LogbookSummary

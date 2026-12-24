@@ -53,6 +53,23 @@ export default defineNuxtConfig({
     '/api/**': { cors: true }
   },
 
+  $development: {
+    css: ['~/assets/css/devtools.css'],
+    hooks: {
+      // The DevTools component inspector requests this tracer module without Nuxt's
+      // Vite asset base (/_nuxt), which 404s. Rewrite it to the served path in dev.
+      'vite:serverCreated'(server) {
+        server.middlewares.use((req, _res, next) => {
+          const url = req.url
+          if (url?.startsWith('/@id/vite-plugin-vue-tracer/')) {
+            req.url = '/_nuxt' + url
+          }
+          next()
+        })
+      }
+    }
+  },
+
   nitro: {
     preset: 'cloudflare-module',
     cloudflare: {
@@ -65,6 +82,6 @@ export default defineNuxtConfig({
     superCoordinatorEmails: ''
   },
 
-  devtools: { enabled: true },
+  devtools: { enabled: process.env.NUXT_DEVTOOLS_ENABLED !== 'false' },
   compatibilityDate: '2026-03-17'
 })

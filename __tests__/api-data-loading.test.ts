@@ -49,13 +49,22 @@ describe('joined student directory', () => {
     if (semester) query.semester_id = semester
     respond = () => json([
       { id: 'one', full_name: 'Student One', student_id: 'S1', email: 'one@example.com', phone_number: null,
-        enrollment: [{ semester_id: 7 }],
-        applications: [{ status: 'Rejected', semester_id: 7 }, { status: 'Interview', semester_id: 7 }, { status: 'Accepted', semester_id: 7 }],
+        programme_code: 'A01', programme_short_name: 'DIT',
+        enrollment: [{ semester_id: 7, is_registered: false }],
+        applications: [
+          { id: 1, company_name: 'First company', status: 'Rejected', semester_id: 7 },
+          { id: 2, company_name: 'Second company', status: 'Interview', semester_id: 7 },
+          { id: 3, company_name: 'Third company', status: 'Accepted', semester_id: 7 }
+        ],
         checklists: [{ is_completed: true }, { is_completed: false }], documents: [{ id: 1 }, { id: 2 }] },
       { id: 'two', full_name: 'Student Two', student_id: 'S2', email: 'two@example.com', phone_number: null,
-        enrollment: [{ semester_id: 7 }],
-        applications: [{ status: 'Rejected', semester_id: 7 }, { status: 'Interview', semester_id: 7 },
-          ...(semester !== 'all' ? [{ status: 'Accepted', semester_id: 8 }] : [])], checklists: [], documents: [] },
+        enrollment: [{ semester_id: 7, is_registered: true }],
+        applications: [
+          { id: 4, company_name: 'Bright Labs', status: 'Rejected', semester_id: 7 },
+          { id: 5, company_name: 'Northstar', status: 'Interview', semester_id: 7 },
+          { id: 6, company_name: 'Acme', status: 'Offer', semester_id: 7 },
+          { id: 7, company_name: 'Previous company', status: semester === 'all' ? null : 'Accepted', semester_id: 8 }
+        ], checklists: [], documents: [] },
       { id: 'three', full_name: 'Student Three', student_id: null, email: 'three@example.com', phone_number: null,
         applications: [], checklists: [], documents: [] }
     ])
@@ -63,23 +72,61 @@ describe('joined student directory', () => {
     const result = await handler({} as H3Event)
     expect(result.totalCount).toBe(3)
     expect(result.students).toMatchObject([
-      { id: 'one', placementStatus: 'Accepted', completionPercent: 50, documentCount: 2 },
+      { id: 'one', placementStatus: 'Accepted', placementApplications: [], completionPercent: 50, documentCount: 2 },
       { id: 'two', placementStatus: 'Interview', completionPercent: 0, documentCount: 0 },
-      { id: 'three', placementStatus: 'Searching', completionPercent: 0, documentCount: 0 }
+      { id: 'three', placementStatus: 'Searching', placementApplications: [], completionPercent: 0, documentCount: 0 }
+    ])
+    expect(result.students[1]?.placementApplications).toEqual([
+      { id: 4, companyName: 'Bright Labs', status: 'Rejected' },
+      { id: 5, companyName: 'Northstar', status: 'Interview' },
+      { id: 6, companyName: 'Acme', status: 'Offer' },
+      ...(semester === 'all' ? [{ id: 7, companyName: 'Previous company', status: 'Pending' }] : [])
     ])
     expect(result.students[0]).not.toHaveProperty('applications')
+    expect(result.students[0]).toMatchObject({ programme_code: 'A01', programme_short_name: 'DIT' })
+    expect(result.students.map(student => student.is_registered)).toEqual(semester === 'all' ? [null, null, null] : [false, true, null])
     expect(requests).toHaveLength(1)
     const params = requests[0]!.url.searchParams
     expect(params.get('role')).toBe('eq.student')
+    expect(params.get('select')).toContain('applications:job_applications!job_applications_student_id_fkey(id,company_name,status,semester_id)')
     if (!semester) expect(params.get('enrollment.semester.is_active')).toBe('eq.true')
     if (semester === '7') expect(params.get('enrollment.semester_id')).toBe('eq.7')
     if (semester === 'all') expect(params.get('select')).not.toContain('enrollment:')
+    else expect(params.get('select')).toContain('semester_id,is_registered')
   })
 
   it('returns an empty directory without follow-up requests', async () => {
     const { default: handler } = await import('../server/api/students.get')
     expect(await handler({} as H3Event)).toEqual({ students: [], totalCount: 0 })
     expect(requests).toHaveLength(1)
+  })
+
+  it.each(['18', '24', 'unset'] as const)('filters the directory by %s-week enrollment duration', async (duration) => {
+    query.duration = duration
+    respond = () => json([
+      { id: 'student-18', full_name: '18 Week Student', student_id: 'S18', enrollment: [{ semester_id: 7, duration_weeks: 18, is_registered: false }], applications: [], checklists: [], documents: [] },
+      { id: 'student-24', full_name: '24 Week Student', student_id: 'S24', enrollment: [{ semester_id: 7, duration_weeks: 24, is_registered: false }], applications: [], checklists: [], documents: [] },
+      { id: 'student-unset', full_name: 'Unset Student', student_id: 'SU', enrollment: [{ semester_id: 7, duration_weeks: 15, is_registered: false }], applications: [], checklists: [], documents: [] }
+    ])
+    const { default: handler } = await import('../server/api/students.get')
+    const result = await handler({} as H3Event)
+    expect(result.students.map(student => student.id)).toEqual([`student-${duration}`])
+    expect(result.totalCount).toBe(1)
+    expect(result.students[0]?.duration_weeks).toBe(duration === 'unset' ? null : Number(duration))
+    expect(requests[0]!.url.searchParams.get('select')).toContain('duration_weeks')
+  })
+
+  it('uses the active enrollment duration when filtering all semesters', async () => {
+    query.semester_id = 'all'
+    query.duration = '24'
+    respond = () => json([
+      { id: 'active-24', full_name: 'Active 24', student_id: 'A24', enrollment: [{ semester_id: 7, duration_weeks: 24, semester: { is_active: true } }, { semester_id: 6, duration_weeks: 18, semester: { is_active: false } }], applications: [], checklists: [], documents: [] },
+      { id: 'active-18', full_name: 'Active 18', student_id: 'A18', enrollment: [{ semester_id: 7, duration_weeks: 18, semester: { is_active: true } }], applications: [], checklists: [], documents: [] }
+    ])
+    const { default: handler } = await import('../server/api/students.get')
+    const result = await handler({} as H3Event)
+    expect(result.students.map(student => student.id)).toEqual(['active-24'])
+    expect(requests[0]!.url.searchParams.get('select')).toContain('semester:semesters(is_active)')
   })
 
   it('filters by missing required checklist items, including records never started', async () => {
@@ -99,6 +146,37 @@ describe('joined student directory', () => {
     const { default: handler } = await import('../server/api/students.get')
     const result = await handler({} as H3Event)
     expect(result.students.map(student => student.id)).toEqual(['started', 'not-started'])
+  })
+})
+
+describe('student academic and internship details', () => {
+  it.each([true, false])('loads the selected semester and preserves missing enrollment (enrolled: %s)', async (enrolled) => {
+    vi.stubGlobal('getRouterParam', () => 'student-one')
+    const requireStudentTarget = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('requireStudentTarget', requireStudentTarget)
+    vi.stubGlobal('isSuperCoordinator', () => false)
+    query.semester_id = '8'
+
+    const academicProfile = { institute: 'MIIT', programme_code: 'A01', programme_short_name: 'DIT', level_of_study: 'Diploma' }
+    const internshipDetails = { placement_start_date: '2026-08-03', placement_end_date: '2026-12-04', is_registered: false, duration_weeks: 18 }
+    respond = (url) => {
+      if (url.pathname.endsWith('/semesters')) return json([{ id: 7, is_active: true }, { id: 8, is_active: false }])
+      if (url.pathname.endsWith('/users')) {
+        expect(url.searchParams.get('id')).toBe('eq.student-one')
+        return json({ ...academicProfile, phone_number: null })
+      }
+      if (url.pathname.endsWith('/student_semesters')) {
+        expect(url.searchParams.get('student_id')).toBe('eq.student-one')
+        expect(url.searchParams.get('semester_id')).toBe('eq.8')
+        return json(enrolled ? [internshipDetails] : [])
+      }
+      return json([])
+    }
+
+    const { default: handler } = await import('../server/api/students/[id]/management.get')
+    const event = {} as H3Event
+    expect(await handler(event)).toMatchObject({ semesterId: 8, academicProfile, internshipDetails: enrolled ? internshipDetails : null })
+    expect(requireStudentTarget).toHaveBeenCalledWith(event, 'student-one')
   })
 })
 
@@ -157,9 +235,19 @@ describe('combined dashboard aggregate', () => {
 })
 
 describe('student enrollment registration gate', () => {
-  it('requires an open, unexpired semester before creating an account', async () => {
+  it('requires an active programme before creating an account', async () => {
     vi.stubGlobal('requireSuperCoordinator', vi.fn().mockResolvedValue({ id: 'coordinator' }))
     vi.stubGlobal('readBody', () => ({ full_name: 'New Student', email: 'student@example.test' }))
+    respond = () => json([])
+
+    const { default: handler } = await import('../server/api/students.post')
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 400, statusMessage: 'A valid programme is required' })
+    expect(requests).toHaveLength(0)
+  })
+
+  it('requires an open, unexpired semester before creating an account', async () => {
+    vi.stubGlobal('requireSuperCoordinator', vi.fn().mockResolvedValue({ id: 'coordinator' }))
+    vi.stubGlobal('readBody', () => ({ full_name: 'New Student', email: 'student@example.test', programme_id: 13 }))
     respond = () => json([])
 
     const { default: handler } = await import('../server/api/students.post')
@@ -169,20 +257,42 @@ describe('student enrollment registration gate', () => {
     expect(requests[0]!.url.searchParams.get('end_date')).toMatch(/^gte\.\d{4}-\d{2}-\d{2}$/)
     expect(requests[0]!.url.searchParams.get('order')).toBe('start_date.desc,id.desc')
   })
+
+  it('rejects inactive or unknown programmes', async () => {
+    vi.stubGlobal('requireSuperCoordinator', vi.fn().mockResolvedValue({ id: 'coordinator' }))
+    vi.stubGlobal('readBody', () => ({ full_name: 'New Student', email: 'student@example.test', programme_id: 12 }))
+    respond = (url) => {
+      if (url.pathname.endsWith('/semesters')) return json([{ id: 14 }])
+      if (url.pathname.endsWith('/academic_programmes')) return json([])
+      throw new Error(`Unexpected request to ${url.pathname}`)
+    }
+
+    const { default: handler } = await import('../server/api/students.post')
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 400, statusMessage: 'Select an active programme' })
+    expect(requests[1]!.url.searchParams.get('id')).toBe('eq.12')
+    expect(requests[1]!.url.searchParams.get('is_active')).toBe('eq.true')
+  })
 })
 
 describe('reporting week drill-down', () => {
   it('filters by the requested deadline before loading tracking records', async () => {
     query.week_end = '2026-05-15'
     respond = (url) => {
-      if (url.pathname.endsWith('/semesters')) return json([{ id: 7 }])
+      if (url.pathname.endsWith('/semesters')) {
+        expect(url.searchParams.get('is_active')).toBe('eq.true')
+        return json([{ id: 7 }])
+      }
+      if (url.pathname.endsWith('/student_semesters')) {
+        expect(url.searchParams.get('semester_id')).toBe('eq.7')
+        return json([])
+      }
       expect(url.searchParams.get('week_end_date')).toBe('eq.2026-05-15')
       expect(url.searchParams.get('semester_id')).toBe('eq.7')
       return json([])
     }
     const { default: handler } = await import('../server/api/logbooks.get')
     expect(await handler({} as H3Event)).toEqual([])
-    expect(requests).toHaveLength(2)
+    expect(requests).toHaveLength(3)
   })
 
   it('rejects invalid dates before querying tracking records', async () => {
@@ -190,6 +300,90 @@ describe('reporting week drill-down', () => {
     const { default: handler } = await import('../server/api/logbooks.get')
     await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 400 })
     expect(requests).toHaveLength(0)
+  })
+})
+
+describe('logbook semester filter', () => {
+  it.each([false, true])('scopes the list to the selected semester (awaiting review: %s)', async awaiting => {
+    query.semester_id = '4'
+    if (awaiting) query.review = 'awaiting'
+    const requireSuperCoordinator = vi.fn().mockResolvedValue({ id: 'coordinator' })
+    vi.stubGlobal('requireSuperCoordinator', requireSuperCoordinator)
+    respond = (url) => {
+      if (url.pathname.endsWith('/semesters')) {
+        expect(url.searchParams.get('id')).toBe('eq.4')
+        expect(url.searchParams.has('is_active')).toBe(false)
+        return json([{ id: 4 }])
+      }
+      if (url.pathname.endsWith('/student_semesters')) {
+        expect(url.searchParams.get('semester_id')).toBe('eq.4')
+        return json([{ student_id: 'student-1', duration_weeks: 24 }])
+      }
+      expect(url.searchParams.get('semester_id')).toBe('eq.4')
+      expect(url.searchParams.get('review')).toBe(awaiting ? 'is.null' : null)
+      return json([{ id: 10, week_number: 2, week_end_date: '2025-07-08', is_submitted: awaiting, student_id: 'student-1', users: { full_name: 'Test Student', student_id: 'MAT001', programme_code: 'BNS', programme_short_name: 'BNS' } }])
+    }
+
+    const { default: handler } = await import('../server/api/logbooks.get')
+    expect(await handler({} as H3Event)).toMatchObject([{
+      id: 10,
+      weekNumber: 2,
+      durationWeeks: 24,
+      programmeCode: 'BNS',
+      programmeShortName: 'BNS'
+    }])
+    expect(requireSuperCoordinator).toHaveBeenCalledTimes(awaiting ? 1 : 0)
+    expect(mocks.service).toHaveBeenCalledTimes(awaiting ? 1 : 0)
+    expect(requests).toHaveLength(3)
+  })
+
+  it('filters logbook rows by enrollment duration without a fixed week total', async () => {
+    query.duration = '24'
+    respond = (url) => {
+      if (url.pathname.endsWith('/semesters')) return json([{ id: 4 }])
+      if (url.pathname.endsWith('/student_semesters')) {
+        return json([
+          { student_id: 'student-18', duration_weeks: 18 },
+          { student_id: 'student-24', duration_weeks: 24 },
+          { student_id: 'student-unset', duration_weeks: null }
+        ])
+      }
+      return json([
+        { id: 1, week_number: 19, week_end_date: '2027-06-01', is_submitted: false, student_id: 'student-18', users: { full_name: '18w Student', student_id: 'A1' } },
+        { id: 2, week_number: 19, week_end_date: '2027-06-01', is_submitted: false, student_id: 'student-24', users: { full_name: '24w Student', student_id: 'A2' } },
+        { id: 3, week_number: 19, week_end_date: '2027-06-01', is_submitted: false, student_id: 'student-unset', users: { full_name: 'Unset Student', student_id: 'A3' } }
+      ])
+    }
+
+    const { default: handler } = await import('../server/api/logbooks.get')
+    expect(await handler({} as H3Event)).toMatchObject([{ id: 2, durationWeeks: 24, weekNumber: 19 }])
+  })
+
+  it('rejects invalid or unknown semesters without reading tracking records', async () => {
+    const { default: handler } = await import('../server/api/logbooks.get')
+    query.semester_id = 'all'
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 400 })
+    expect(requests).toHaveLength(0)
+
+    query.semester_id = '99'
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 404 })
+    expect(requests.map(({ url }) => url.pathname)).toEqual(['/rest/v1/semesters'])
+  })
+
+  it('scopes submission overrides to the active semester', async () => {
+    vi.stubGlobal('requireSuperCoordinator', vi.fn().mockResolvedValue({ id: 'coordinator' }))
+    vi.stubGlobal('getRouterParam', () => '10')
+    respond = (url, init) => {
+      if (url.pathname.endsWith('/semesters')) return json([{ id: 7 }])
+      expect(init?.method).toBe('PATCH')
+      expect(url.searchParams.get('id')).toBe('eq.10')
+      expect(url.searchParams.get('semester_id')).toBe('eq.7')
+      return json([])
+    }
+
+    const { default: handler } = await import('../server/api/logbooks/[id]/submit.post')
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 404 })
+    expect(requests).toHaveLength(2)
   })
 })
 

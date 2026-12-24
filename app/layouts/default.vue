@@ -119,7 +119,7 @@
     </div>
 
     <div
-      class="flex-1 min-w-0 flex flex-col min-h-screen transition-[margin] duration-[240ms] ease-out motion-reduce:transition-none"
+      class="app-shell flex-1 min-w-0 flex flex-col min-h-screen transition-[margin] duration-[240ms] ease-out motion-reduce:transition-none"
       :class="collapsed ? 'lg:ml-20' : 'lg:ml-72'"
     >
       <header class="h-16 bg-surface border-b border-surface-border flex items-center justify-between px-4 lg:px-10 sticky top-0 z-30">
@@ -374,16 +374,31 @@ const handleAccountMenuKeydown = (event: KeyboardEvent) => {
 </script>
 
 <style>
+.dashboard-layout main,
+.dashboard-layout .footer-content {
+  max-width: none;
+  padding-inline: clamp(1rem, 2vw, 2.5rem);
+}
+
 @media (min-width: 1024px) {
-  .dashboard-layout main,
-  .dashboard-layout .footer-content {
-    padding-inline: 1.5rem;
+  .dashboard-layout .app-shell {
+    display: grid;
+    /* Let content grow past the viewport when it cannot fit without clipping. */
+    grid-template-rows: auto minmax(min-content, 1fr) auto;
+    min-height: 0;
+    height: 100dvh;
   }
 
   .dashboard-layout main {
-    padding-block: 1.25rem;
+    padding-block: clamp(0.625rem, 1.5dvh, 1.25rem);
     display: flex;
     flex-direction: column;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 680px) {
+  .dashboard-layout .footer-content {
+    padding-block: 0.375rem;
   }
 }
 

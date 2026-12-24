@@ -40,6 +40,10 @@ export type Database = {
           full_name: string
           student_id: string | null
           phone_number: string | null
+          institute: string | null
+          programme_code: string | null
+          programme_short_name: string | null
+          level_of_study: string | null
           role: 'student' | 'coordinator'
           avatar_url: string | null
           created_at: string | null
@@ -51,6 +55,10 @@ export type Database = {
           full_name: string
           student_id?: string | null
           phone_number?: string | null
+          institute?: string | null
+          programme_code?: string | null
+          programme_short_name?: string | null
+          level_of_study?: string | null
           role: 'student' | 'coordinator'
           avatar_url?: string | null
           created_at?: string | null
@@ -62,6 +70,10 @@ export type Database = {
           full_name?: string
           student_id?: string | null
           phone_number?: string | null
+          institute?: string | null
+          programme_code?: string | null
+          programme_short_name?: string | null
+          level_of_study?: string | null
           role?: 'student' | 'coordinator'
           avatar_url?: string | null
           created_at?: string | null
@@ -76,6 +88,36 @@ export type Database = {
             referencedColumns: ["id"]
           }
         ]
+      }
+      academic_programmes: {
+        Row: {
+          id: number
+          institute: string | null
+          programme_code: string
+          programme_short_name: string | null
+          level_of_study: string | null
+          intra_duration_weeks: number
+          is_active: boolean
+        }
+        Insert: {
+          id?: number
+          institute?: string | null
+          programme_code: string
+          programme_short_name?: string | null
+          level_of_study?: string | null
+          intra_duration_weeks: number
+          is_active?: boolean
+        }
+        Update: {
+          id?: number
+          institute?: string | null
+          programme_code?: string
+          programme_short_name?: string | null
+          level_of_study?: string | null
+          intra_duration_weeks?: number
+          is_active?: boolean
+        }
+        Relationships: []
       }
       semesters: {
         Row: {
@@ -113,18 +155,30 @@ export type Database = {
           student_id: string | null
           semester_id: number | null
           enrolled_at: string | null
+          placement_start_date: string | null
+          placement_end_date: string | null
+          is_registered: boolean | null
+          duration_weeks: number | null
         }
         Insert: {
           id?: number
           student_id?: string | null
           semester_id?: number | null
           enrolled_at?: string | null
+          placement_start_date?: string | null
+          placement_end_date?: string | null
+          is_registered?: boolean | null
+          duration_weeks?: number | null
         }
         Update: {
           id?: number
           student_id?: string | null
           semester_id?: number | null
           enrolled_at?: string | null
+          placement_start_date?: string | null
+          placement_end_date?: string | null
+          is_registered?: boolean | null
+          duration_weeks?: number | null
         }
         Relationships: [
           {
@@ -597,6 +651,21 @@ export type Database = {
       get_coordinator_dashboard: {
         Args: Record<string, never>
         Returns: Json
+      }
+      get_academic_options: {
+        Args: Record<string, never>
+        Returns: {
+          id: number
+          institute: string | null
+          programme_code: string
+          programme_short_name: string | null
+          level_of_study: string | null
+          intra_duration_weeks: number
+        }[]
+      }
+      complete_academic_profile: {
+        Args: { p_programme_id: number; p_semester_id?: number }
+        Returns: undefined
       }
     }
     Enums: Record<string, never>

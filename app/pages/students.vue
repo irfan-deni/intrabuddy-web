@@ -24,6 +24,15 @@
               Export PDF
             </button>
             <button
+              type="button"
+              :disabled="!canExportCsv"
+              class="rounded-control inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap border border-surface-control bg-surface px-3 sm:px-4 text-sm font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-50"
+              @click="exportCsv"
+            >
+              <i aria-hidden="true" class="pi pi-download hidden sm:inline-block"></i>
+              Export CSV
+            </button>
+            <button
               v-if="isSuperCoordinator"
               type="button"
               class="rounded-control inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap bg-sky-700 px-3 sm:px-4 text-sm font-semibold text-white hover:bg-sky-800"
@@ -46,7 +55,7 @@
               class="rounded-control h-11 w-full border border-surface-control bg-surface-muted pl-10 pr-3 text-sm text-text-primary placeholder:text-text-muted focus:border-sky-700 focus:ring-1 focus:ring-sky-700"
             >
           </div>
-          <div class="grid w-full min-w-0 gap-3 sm:w-auto sm:grid-cols-[minmax(0,11rem)_minmax(0,14rem)]">
+          <div class="grid w-full min-w-0 gap-3 sm:w-auto sm:grid-cols-[minmax(0,11rem)_minmax(0,14rem)_minmax(0,10rem)]">
             <select v-model="semesterFilter" aria-label="Filter by semester" class="rounded-control h-11 w-full min-w-0 cursor-pointer border border-surface-control bg-surface-muted px-3 text-sm text-text-primary focus:border-sky-700 focus:ring-1 focus:ring-sky-700" @change="changeSemester">
               <option value="">Active semester</option>
               <option v-for="c in semesters" :key="c.id" :value="c.id">{{ c.name }}</option>
@@ -54,17 +63,27 @@
             </select>
             <select v-model="statusFilter" aria-label="Filter by placement status" class="rounded-control h-11 w-full min-w-0 cursor-pointer border border-surface-control bg-surface-muted px-3 text-sm text-text-primary focus:border-sky-700 focus:ring-1 focus:ring-sky-700">
               <option value="all">All statuses</option>
-              <option value="unplaced">No confirmed placement</option>
-              <option value="Accepted">Confirmed placement</option>
-              <option value="Interview">Interview</option>
-              <option value="Searching">Searching</option>
-              <option value="Pending">Pending</option>
+              <option value="Accepted">Accepted</option>
+              <option value="in-progress">In Progress</option>
+            </select>
+            <select v-model="durationFilter" aria-label="Filter by INTRA duration" class="rounded-control h-11 w-full min-w-0 cursor-pointer border border-surface-control bg-surface-muted px-3 text-sm text-text-primary focus:border-sky-700 focus:ring-1 focus:ring-sky-700">
+              <option value="all">All durations</option>
+              <option value="18">18 weeks</option>
+              <option value="24">24 weeks</option>
+              <option value="unset">Programme not set</option>
             </select>
           </div>
-          <label v-if="semesterFilter !== 'all'" class="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-text-muted">
-            <input v-model="missingChecklist" type="checkbox" class="h-4 w-4 shrink-0 accent-sky-700" @change="fetchStudents()">
-            Missing required checklist items
-          </label>
+          <div v-if="missingChecklist" class="basis-full">
+            <button
+              type="button"
+              aria-label="Clear incomplete checklists filter"
+              class="inline-flex min-h-11 items-center gap-2 rounded-full border border-surface-control bg-surface-muted px-3 text-sm font-semibold text-text-primary hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700"
+              @click="clearChecklistFilter"
+            >
+              Incomplete checklists
+              <i aria-hidden="true" class="pi pi-times text-xs"></i>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -81,21 +100,27 @@
                 {{ student.full_name.charAt(0) }}
               </div>
               <div class="min-w-0">
-                <div class="font-black text-slate-800 uppercase tracking-tight text-sm truncate">{{ student.full_name }}</div>
-                <div class="text-[9px] font-bold text-text-muted tabular-nums uppercase truncate mt-0.5">{{ student.student_id || 'NOT_ASSIGNED' }}</div>
+                <div class="break-words font-black leading-snug text-slate-800 uppercase tracking-tight text-sm">{{ student.full_name }}</div>
+                <div class="mt-0.5 break-words text-[9px] font-bold text-text-muted tabular-nums uppercase">{{ student.student_id || 'NOT_ASSIGNED' }}</div>
               </div>
             </div>
             <button class="rounded-control h-8 w-8 bg-surface-muted text-text-muted hover:bg-surface-hover hover:text-text-primary flex items-center justify-center flex-shrink-0 ml-2" @click.stop="selectStudent(student)">
               <i class="pi pi-chevron-right text-[10px]"></i>
             </button>
           </div>
+          <dl class="grid grid-cols-2 gap-3 pb-3 text-xs">
+            <div>
+              <dt class="text-text-muted">Programme</dt>
+              <dd class="break-words font-semibold text-text-primary">{{ programmeLabel(student) }}</dd>
+            </div>
+            <div>
+              <dt class="text-text-muted">Registration</dt>
+              <dd class="font-semibold text-text-primary">{{ registrationLabel(student.is_registered) }}</dd>
+            </div>
+          </dl>
           <div class="flex items-center justify-between pt-3 border-t border-surface-border">
             <div class="flex items-center gap-2">
-              <span :class="[
-                'rounded-badge px-2 py-0.5 text-[9px] font-black uppercase tracking-tighter border',
-                student.placementStatus === 'Accepted' ? 'bg-emerald-100 text-emerald-900 border-emerald-300' :
-                student.placementStatus === 'Searching' ? 'bg-amber-400 text-slate-900 border-amber-400' : 'bg-surface-muted text-text-muted border-surface-border'
-              ]">{{ student.placementStatus || 'Searching' }}</span>
+              <StudentPlacementBadge :stage="placementStage(student.placementStatus)" :applications="student.placementApplications" compact />
               <span class="text-[9px] font-black text-text-muted tabular-nums">{{ student.completionPercent }}%</span>
             </div>
             <div class="flex items-center gap-2">
@@ -117,67 +142,64 @@
         </div>
 
         <div class="overflow-x-auto">
-          <table class="w-full text-left">
+          <table class="w-full table-fixed text-left">
             <thead>
               <tr class="app-table-header">
-                <th class="w-14 px-4 text-center">#</th>
-                <th class="px-10">Identity</th>
-                <th class="px-10">Placement Status</th>
-                <th class="px-10">Milestone Progress</th>
-                <th class="px-10">Documents</th>
-                <th class="px-10 text-right">Records</th>
+                <th class="w-12 px-3 text-center xl:px-4">#</th>
+                <th class="px-4 xl:px-6">Student</th>
+                <th class="hidden w-32 px-4 xl:table-cell xl:px-6">Registration</th>
+                <th class="w-36 px-4 xl:w-40 xl:px-6">Placement Status</th>
+                <th class="w-40 px-4 xl:w-48 xl:px-6">Milestone Progress</th>
+                <th class="hidden w-28 px-4 xl:table-cell xl:px-6">Documents</th>
+                <th class="w-28 px-4 text-right xl:w-36 xl:px-6">Records</th>
               </tr>
             </thead>
-            <tbody class="text-xs divide-y divide-surface-border">
+            <tbody class="divide-y divide-surface-border text-sm">
               <tr v-if="filteredStudents.length === 0 && !isLoading" class="text-center">
-                <td colspan="6" class="px-10 py-24 text-[10px] font-black text-text-muted uppercase tracking-widest">No matching records found</td>
+                <td colspan="7" class="px-6 py-24 text-sm font-medium text-text-muted">No matching records found</td>
               </tr>
-              <tr v-for="(student, index) in filteredStudents" :key="student.id" class="group hover:bg-surface-hover transition-all cursor-pointer" :class="index % 2 ? 'bg-surface-muted' : 'bg-surface'" @click="selectStudent(student)">
-                <td class="px-4 py-8 text-center text-[9px] font-black text-text-muted tabular-nums">{{ String(index + 1).padStart(2, '0') }}</td>
-                <td class="px-10 py-8">
-                  <div class="flex items-center gap-4">
-                    <div class="rounded-control h-10 w-10 bg-surface-muted border border-surface-border flex items-center justify-center font-black text-text-muted group-hover:bg-slate-900 group-hover:text-white transition-all text-xs">
+              <tr v-for="(student, index) in filteredStudents" :key="student.id" class="group cursor-pointer transition-colors hover:bg-surface-hover" :class="index % 2 ? 'bg-surface-muted' : 'bg-surface'" @click="selectStudent(student)">
+                <td class="px-3 py-4 text-center align-middle text-xs font-semibold text-text-muted tabular-nums xl:px-4">{{ String(index + 1).padStart(2, '0') }}</td>
+                <td class="px-4 py-4 align-middle xl:px-6">
+                  <div class="flex min-w-0 items-center gap-3">
+                    <div class="rounded-control flex h-9 w-9 shrink-0 items-center justify-center border border-surface-border bg-surface-muted text-xs font-semibold text-text-muted transition-colors group-hover:bg-slate-900 group-hover:text-white">
                       {{ student.full_name.charAt(0) }}
                     </div>
-                    <div class="flex flex-col">
-                      <span class="font-black text-slate-800 uppercase tracking-tight group-hover:underline underline-offset-4 decoration-2 text-xs">{{ student.full_name }}</span>
-                      <span class="text-[8px] font-bold text-text-muted tabular-nums uppercase">{{ student.student_id || 'NOT_ASSIGNED' }}</span>
+                    <div class="min-w-0">
+                      <div class="whitespace-normal break-words text-sm font-semibold leading-snug text-text-primary group-hover:text-sky-800" :title="student.full_name">{{ student.full_name }}</div>
+                      <div class="mt-0.5 break-words text-xs text-text-muted tabular-nums">{{ student.student_id || 'Not assigned' }}</div>
+                      <div class="mt-0.5 whitespace-normal break-words text-xs leading-snug text-text-muted" :title="programmeLabel(student)">{{ programmeLabel(student) }}</div>
                     </div>
                   </div>
                 </td>
-                <td class="px-10 py-8">
-                  <span :class="[
-                    'rounded-badge px-3 py-1 text-[9px] font-black uppercase tracking-tighter border whitespace-nowrap',
-                    student.placementStatus === 'Accepted' ? 'bg-emerald-100 text-emerald-900 border-emerald-300' :
-                    student.placementStatus === 'Searching' ? 'bg-amber-400 text-slate-900 border-amber-400' : 'bg-surface-muted text-text-muted border-surface-border'
-                  ]">
-                    {{ student.placementStatus || 'Searching' }}
-                  </span>
+                <td class="hidden px-4 py-4 align-middle text-sm text-text-muted xl:table-cell xl:px-6">{{ registrationLabel(student.is_registered) }}</td>
+                <td class="px-4 py-4 align-middle xl:px-6">
+                  <StudentPlacementBadge :stage="placementStage(student.placementStatus)" :applications="student.placementApplications" />
                 </td>
-                <td class="px-10 py-8">
-                  <div class="flex items-center gap-4">
-                    <div class="flex-1 h-1 bg-surface-border max-w-[100px] overflow-hidden">
-                      <div class="h-full bg-sky-600 transition-all duration-1000" :style="{ width: student.completionPercent + '%' }"></div>
+                <td class="px-4 py-4 align-middle xl:px-6">
+                  <div class="flex items-center gap-3">
+                    <div class="h-1.5 min-w-[3rem] flex-1 overflow-hidden rounded-full bg-surface-border">
+                      <div class="h-full rounded-full bg-sky-600 transition-all duration-1000" :style="{ width: student.completionPercent + '%' }"></div>
                     </div>
-                    <span class="text-[9px] font-black text-slate-800 tabular-nums">{{ student.completionPercent }}%</span>
+                    <span class="w-9 shrink-0 text-right text-xs font-semibold text-text-primary tabular-nums">{{ student.completionPercent }}%</span>
                   </div>
                 </td>
-                <td class="px-10 py-8">
+                <td class="hidden px-4 py-4 align-middle xl:table-cell xl:px-6">
                   <div class="flex items-center gap-2 text-text-muted">
-                    <i class="pi pi-file text-[10px]"></i>
-                    <span class="text-[9px] font-black tabular-nums">{{ student.documentCount }} Items</span>
+                    <i class="pi pi-file text-xs" aria-hidden="true"></i>
+                    <span class="text-sm tabular-nums">{{ student.documentCount }}</span>
                   </div>
                 </td>
-                <td class="px-10 py-8 text-right">
-                  <div class="flex items-center justify-end gap-2 transition-all" @click.stop>
-                    <button v-if="isSuperCoordinator" class="rounded-control h-8 w-8 bg-slate-900 text-white hover:brightness-150 flex items-center justify-center" @click="editStudent(student)">
-                      <i class="pi pi-pencil text-[10px]"></i>
+                <td class="px-4 py-4 align-middle text-right xl:px-6">
+                  <div class="flex items-center justify-end gap-1.5 xl:gap-2" @click.stop>
+                    <button v-if="isSuperCoordinator" class="rounded-control flex h-8 w-8 shrink-0 items-center justify-center bg-slate-900 text-white hover:brightness-150" aria-label="Edit student" title="Edit" @click="editStudent(student)">
+                      <i class="pi pi-pencil text-[10px]" aria-hidden="true"></i>
                     </button>
-                    <button v-if="isSuperCoordinator" class="rounded-control h-8 w-8 border border-slate-900 text-slate-800 hover:bg-slate-900 hover:text-white flex items-center justify-center" @click="deleteStudent(student.id)">
-                      <i class="pi pi-trash text-[10px]"></i>
+                    <button v-if="isSuperCoordinator" class="rounded-control flex h-8 w-8 shrink-0 items-center justify-center border border-slate-900 text-slate-800 hover:bg-slate-900 hover:text-white" aria-label="Delete student" title="Delete" @click="deleteStudent(student.id)">
+                      <i class="pi pi-trash text-[10px]" aria-hidden="true"></i>
                     </button>
-                    <button class="rounded-control h-8 w-8 bg-surface-muted text-text-muted hover:bg-surface-hover hover:text-text-primary flex items-center justify-center" @click="selectStudent(student)">
-                      <i class="pi pi-chevron-right text-[10px]"></i>
+                    <button class="rounded-control flex h-8 w-8 shrink-0 items-center justify-center bg-surface-muted text-text-muted hover:bg-surface-hover hover:text-text-primary" aria-label="View student" title="View" @click="selectStudent(student)">
+                      <i class="pi pi-chevron-right text-[10px]" aria-hidden="true"></i>
                     </button>
                   </div>
                 </td>
@@ -214,6 +236,19 @@
             <label class="text-[9px] font-black text-text-muted uppercase tracking-widest">Phone Number</label>
             <input v-model="form.phone_number" type="text" placeholder="+60 12-345 6789" class="rounded-control w-full bg-surface-muted border border-surface-control px-5 py-4 text-text-primary placeholder:text-text-muted text-xs font-black uppercase focus:border-sky-700 focus:ring-1 focus:ring-sky-700 outline-none transition-all">
           </div>
+          <div v-if="!editingId" class="space-y-2">
+            <label for="enroll-programme" class="text-[9px] font-black text-text-muted uppercase tracking-widest">Programme</label>
+            <select id="enroll-programme" v-model.number="form.programme_id" required :disabled="!programmes.length"
+              class="rounded-control w-full bg-surface-muted border border-surface-control px-5 py-4 text-text-primary text-xs font-black uppercase focus:border-sky-700 focus:ring-1 focus:ring-sky-700 outline-none transition-all disabled:opacity-50">
+              <option :value="0" disabled>{{ programmes.length ? 'Select a programme' : 'No active programmes available' }}</option>
+              <option v-for="programme in programmes" :key="programme.id" :value="programme.id">
+                {{ programmeLabelOption(programme) }}
+              </option>
+            </select>
+            <p v-if="selectedProgramme" class="text-xs font-semibold text-text-muted">
+              INTRA mode: {{ selectedProgramme.intra_duration_weeks }} weeks
+            </p>
+          </div>
           <label v-if="editingId" class="block text-sm font-medium text-text-muted">Correction reason
             <textarea v-model="editReason" required maxlength="2000" rows="2" class="rounded-control mt-2 w-full bg-surface-muted border border-surface-control text-text-primary p-3" />
           </label>
@@ -228,6 +263,7 @@
 
 <script setup lang="ts">
 import { useCoordinatorPrivileges } from '~/composables/useCoordinatorPrivileges'
+import { serializeCsv } from '~/utils/csv'
 import { generateReport } from '~/utils/pdfGenerator'
 
 definePageMeta({
@@ -240,27 +276,72 @@ const { isSuperCoordinator } = useCoordinatorPrivileges()
 
 const supabase = useSupabaseClient<Database>()
 const route = useRoute()
+const router = useRouter()
 const pageCache = usePageCache()
-const missingChecklist = ref(route.query.checklist === 'missing')
-const cachedStudents = pageCache.read<{ students: Array<Record<string, any>> }>(missingChecklist.value ? '/api/students?checklist=missing' : '/api/students')
+const semesterFilter = ref<number | string>('')
+const missingChecklist = computed(() => route.query.checklist === 'missing' && semesterFilter.value !== 'all')
+const initialStudentsUrl = missingChecklist.value ? '/api/students?checklist=missing' : '/api/students'
+const cachedStudents = pageCache.read<{ students: Array<Record<string, any>> }>(initialStudentsUrl)
 const students = ref<Array<Record<string, any>>>(cachedStudents?.students || [])
+const loadedStudentsUrl = ref(cachedStudents ? initialStudentsUrl : null)
 const semesters = ref<Database['public']['Tables']['semesters']['Row'][]>([])
 const isLoading = ref(!cachedStudents)
 const isRefreshing = ref(false)
 const isSaving = ref(false)
 const searchQuery = ref('')
-const statusFilter = ref(['unplaced', 'Accepted', 'Interview', 'Searching', 'Pending'].includes(String(route.query.status)) ? String(route.query.status) : 'all')
-const semesterFilter = ref<number | string>('')
+const initialStatus = String(route.query.status)
+const statusFilter = ref<'all' | 'Accepted' | 'in-progress'>(
+  initialStatus === 'Accepted' ? 'Accepted'
+    : ['in-progress', 'unplaced', 'Interview', 'Searching', 'Pending'].includes(initialStatus) ? 'in-progress' : 'all'
+)
 const editReason = ref('')
+const durationFilter = ref<'all' | '18' | '24' | 'unset'>(
+  route.query.duration === '18' || route.query.duration === '24' || route.query.duration === 'unset'
+    ? route.query.duration : 'all'
+)
+const programmes = ref<Database['public']['Tables']['academic_programmes']['Row'][]>([])
+const selectedProgramme = computed(() => programmes.value.find(p => p.id === form.value.programme_id) || null)
+const programmeLabelOption = (programme: Database['public']['Tables']['academic_programmes']['Row']) =>
+  [programme.programme_code, programme.programme_short_name, programme.level_of_study, `${programme.intra_duration_weeks} weeks`]
+    .filter(Boolean).join(' · ')
 
 const showModal = ref(false)
 const editingId = ref<string | null>(null)
-const form = ref({ full_name: '', student_id: '', email: '', phone_number: '' })
+const form = ref({ full_name: '', student_id: '', email: '', phone_number: '', programme_id: 0 })
+
+const programmeLabel = (student: Pick<Database['public']['Tables']['users']['Row'], 'programme_code' | 'programme_short_name'> & { duration_weeks?: number | null }) => {
+  const programme = [student.programme_code?.trim(), student.programme_short_name?.trim()].filter(Boolean).join(' · ')
+  const mode = student.duration_weeks === 18 || student.duration_weeks === 24 ? `${student.duration_weeks} weeks` : null
+  if (programme && mode) return `${programme} · ${mode}`
+  return programme || (mode ? mode : 'Programme not set')
+}
+
+const registrationLabel = (registered: boolean | null | undefined) =>
+  semesterFilter.value === 'all' ? 'Select a semester'
+    : loadedStudentsUrl.value !== studentsUrl() ? '—'
+      : registered === true ? 'Registered'
+        : registered === false ? 'Not registered' : 'Not recorded'
+
+const placementStage = (status: string | null | undefined) => {
+  switch (status) {
+    case 'Accepted':
+      return undefined
+    case 'Offer':
+      return 'Offer'
+    case 'Interview':
+      return 'Interview'
+    case 'Rejected':
+    case 'Offer Declined':
+      return 'Rejected'
+    default:
+      return 'Searching'
+  }
+}
 
 const filteredStudents = computed(() => {
   let list = students.value
-  if (statusFilter.value === 'unplaced') list = list.filter(s => s.placementStatus !== 'Accepted')
-  else if (statusFilter.value !== 'all') list = list.filter(s => s.placementStatus === statusFilter.value)
+  if (statusFilter.value === 'in-progress') list = list.filter(s => s.placementStatus !== 'Accepted')
+  else if (statusFilter.value === 'Accepted') list = list.filter(s => s.placementStatus === 'Accepted')
   if (searchQuery.value) {
     const q = searchQuery.value.toLowerCase()
     list = list.filter(s => s.full_name.toLowerCase().includes(q) || (s.student_id && s.student_id.toLowerCase().includes(q)))
@@ -272,24 +353,36 @@ const studentsUrl = () => {
   const params = new URLSearchParams()
   if (semesterFilter.value) params.set('semester_id', String(semesterFilter.value))
   if (missingChecklist.value) params.set('checklist', 'missing')
+  if (durationFilter.value !== 'all') params.set('duration', durationFilter.value)
   const qs = params.toString()
   return `/api/students${qs ? `?${qs}` : ''}`
 }
 
+const canExportCsv = computed(() =>
+  !isRefreshing.value && loadedStudentsUrl.value === studentsUrl() && filteredStudents.value.length > 0
+)
+
+const clearChecklistFilter = () => router.replace({ query: { ...route.query, checklist: undefined }, hash: route.hash })
+
 const changeSemester = () => {
-  if (semesterFilter.value === 'all') missingChecklist.value = false
-  return fetchStudents()
+  if (semesterFilter.value === 'all' && route.query.checklist === 'missing') return clearChecklistFilter()
 }
 
 const fetchStudents = async (force = false) => {
   isRefreshing.value = true
   const url = studentsUrl()
   const cached = pageCache.read<{ students: any[] }>(url)
-  if (cached) students.value = cached.students || []
+  if (cached) {
+    students.value = cached.students || []
+    loadedStudentsUrl.value = url
+  }
   isLoading.value = !cached
   try {
     const { students: data } = await pageCache.fetch<{ students: any[] }>(url, { force })
-    if (studentsUrl() === url) students.value = data || []
+    if (studentsUrl() === url) {
+      students.value = data || []
+      loadedStudentsUrl.value = url
+    }
   } catch (error) {
     console.error('Fetch failed')
   } finally {
@@ -305,16 +398,30 @@ const fetchSemesters = async () => {
   semesters.value = data || []
 }
 
+const fetchProgrammes = async () => {
+  try {
+    const { programmes: data } = await $fetch<{ programmes: Database['public']['Tables']['academic_programmes']['Row'][] }>('/api/programmes')
+    programmes.value = data || []
+  } catch {
+    programmes.value = []
+  }
+}
+
+watch(studentsUrl, () => fetchStudents())
+
 const selectStudent = (student: any) => {
-  navigateTo({ path: '/student', query: { id: student.id } })
+  const semester = semesterFilter.value
+  navigateTo({ path: '/student', query: { id: student.id, ...(semester && semester !== 'all' ? { semester_id: String(semester) } : {}) } })
 }
 
 const saveStudent = async () => {
   isSaving.value = true
   try {
     if (editingId.value) {
-      await $fetch(`/api/students/${editingId.value}`, { method: 'PUT', body: { ...form.value, reason: editReason.value, ...(semesterFilter.value && semesterFilter.value !== 'all' ? { semester_id: semesterFilter.value } : {}) } })
+      const { programme_id: _ignored, ...profileFields } = form.value
+      await $fetch(`/api/students/${editingId.value}`, { method: 'PUT', body: { ...profileFields, reason: editReason.value, ...(semesterFilter.value && semesterFilter.value !== 'all' ? { semester_id: semesterFilter.value } : {}) } })
     } else {
+      if (!form.value.programme_id) throw new Error('Select a programme')
       await $fetch('/api/students', { method: 'POST', body: form.value })
     }
     pageCache.clear()
@@ -351,7 +458,8 @@ const deleteStudent = async (id: string) => {
 
 const openAddModal = () => {
   editingId.value = null
-  form.value = { full_name: '', student_id: '', email: '', phone_number: '' }
+  form.value = { full_name: '', student_id: '', email: '', phone_number: '', programme_id: 0 }
+  if (!programmes.value.length) void fetchProgrammes()
   showModal.value = true
 }
 
@@ -360,25 +468,44 @@ const closeModal = () => {
   editingId.value = null
 }
 
-const generatePDF = () => {
-  const tableData = filteredStudents.value.map(s => [
-    s.full_name,
-    s.student_id || 'N/A',
-    s.placementStatus || 'Searching',
-    s.completionPercent + '%',
-    String(s.documentCount)
-  ])
+const reportHeaders = ['Student Name', 'Matric Number', 'Placement Status', 'Milestone Progress', 'Document Count']
+const reportRows = () =>
+  filteredStudents.value.map(s => {
+    const stage = placementStage(s.placementStatus)
+    return [
+      s.full_name,
+      s.student_id || 'N/A',
+      stage ? `In Progress (${stage})` : 'Accepted',
+      s.completionPercent + '%',
+      String(s.documentCount)
+    ]
+  })
 
+const generatePDF = () => {
   generateReport(
     'INTRA Buddy - Student Directory Report',
     ['Student Name', 'ID', 'Placement', 'Progress', 'Documents'],
-    tableData,
+    reportRows(),
     'INTRA_Student_Directory_Report.pdf',
     { styles: { fontSize: 8 } }
   )
 }
 
+const exportCsv = () => {
+  if (!canExportCsv.value) return
+
+  const csv = serializeCsv([reportHeaders, ...reportRows()])
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'INTRA_Student_Directory_Report.csv'
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 onMounted(async () => {
-  await Promise.all([fetchSemesters(), fetchStudents()])
+  await Promise.all([fetchSemesters(), fetchProgrammes(), fetchStudents()])
 })
 </script>

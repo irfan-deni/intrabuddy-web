@@ -134,6 +134,11 @@ existing INTRA Buddy schema **together with this app version**. Back up the
 database and test student-mobile workflows in staging first. No remote migration
 is applied automatically by the app or test commands.
 
+For the read-only **Academic Profile** and **Internship Details** cards, apply
+[`student_academic_and_internship_details`](supabase/migrations/20261125164921_student_academic_and_internship_details.sql)
+before deploying this web version. The migration adds nullable fields and does
+not import spreadsheet rows. See the [mobile data contract](docs/student-academic-internship-mobile.md).
+
 - All coordinators can view students. Only Super Coordinators can correct student
   profiles, checklist completion, application statuses, and submitted-logbook
   reviews. Regular coordinators have read-only access to these records.

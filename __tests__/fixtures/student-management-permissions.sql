@@ -31,6 +31,12 @@ begin
 end $$;
 
 set local role service_role;
+update public.users set institute='MIIT', programme_code='A01', programme_short_name='DIT', level_of_study='Diploma'
+  where id='00000000-0000-0000-0000-000000000004';
+update public.student_semesters set placement_start_date='2026-08-03', placement_end_date='2026-12-04', is_registered=false, duration_weeks=18
+  where student_id='00000000-0000-0000-0000-000000000004' and semester_id=1;
+select public.test_denied($s$update public.student_semesters set placement_end_date='2026-01-01' where semester_id=1$s$, '23514');
+select public.test_denied($s$update public.student_semesters set duration_weeks=0 where semester_id=1$s$, '23514');
 select public.manage_student_record('00000000-0000-0000-0000-000000000001',true,'00000000-0000-0000-0000-000000000004',1,'profile','{"phone_number":"123","reason":"Student confirmed phone"}');
 select public.manage_student_record('00000000-0000-0000-0000-000000000001',true,'00000000-0000-0000-0000-000000000004',1,'checklist','{"is_completed":true,"reason":"Document verified"}',1);
 select public.manage_student_record('00000000-0000-0000-0000-000000000001',true,'00000000-0000-0000-0000-000000000004',1,'application','{"status":"Accepted","reason":"Offer verified"}',1);
@@ -88,6 +94,13 @@ end $$;
 
 -- Student self-service is retained, without permission to forge overrides.
 set local request.jwt.claim.sub='00000000-0000-0000-0000-000000000004';
+select public.test_denied($s$update public.users set programme_code='Forged' where id=auth.uid()$s$);
+select public.test_denied($s$update public.student_semesters set is_registered=true where student_id=auth.uid()$s$);
+do $$ begin
+  assert (select programme_code='A01' from public.users where id=auth.uid()), 'Students can read their academic profile';
+  assert (select not is_registered and duration_weeks=18 from public.student_semesters where student_id=auth.uid() and semester_id=1);
+  assert (select is_registered is null and duration_weeks is null from public.student_semesters where student_id=auth.uid() and semester_id=2);
+end $$;
 update public.job_applications set notes='Student note' where id=1;
 insert into public.job_applications(student_id,company_name,status) values('00000000-0000-0000-0000-000000000004','New student application','Pending');
 do $$ begin assert (select semester_id=1 from public.job_applications where company_name='New student application'), 'New applications from older clients receive active semester scope'; end $$;
@@ -98,6 +111,9 @@ do $$ begin
   assert (select is_completed from public.student_checklists where id=1), 'Denied coordinator change left the record intact';
   assert (select count(*)=1 from public.logbook_reviews), 'Student can read review feedback';
 end $$;
+set local request.jwt.claim.sub='00000000-0000-0000-0000-000000000006';
+select public.test_denied($s$insert into public.users(id,role,full_name,institute) values(auth.uid(),'student','New student','Forged')$s$);
+insert into public.users(id,role,full_name) values(auth.uid(),'student','New student');
 set local role anon;
 select public.test_denied('select * from public.coordinator_student_assignments');
 select public.test_denied('select * from public.student_management_audit');

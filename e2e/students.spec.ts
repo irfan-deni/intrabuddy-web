@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { setupPage } from './helpers'
 
 test.describe('Students Directory', () => {
@@ -20,18 +21,18 @@ test.describe('Students Directory', () => {
     const search = filters.getByRole('searchbox', { name: 'Search students' })
     const semester = filters.getByRole('combobox', { name: 'Filter by semester' })
     const status = filters.getByRole('combobox', { name: 'Filter by placement status' })
-    const checklist = filters.getByRole('checkbox', { name: 'Missing required checklist items' })
     const refresh = header.getByRole('button', { name: 'Refresh', exact: true })
 
     await page.setViewportSize({ width: 1469, height: 843 })
     await expect(header.getByRole('button', { name: 'Export PDF' })).toBeVisible()
+    await expect(filters.getByRole('checkbox')).toHaveCount(0)
+    await expect(filters.getByRole('button', { name: 'Clear incomplete checklists filter' })).toHaveCount(0)
     await expect.poll(async () => {
-      const [action, query, term, placement, missing] = await Promise.all(
-        [refresh, search, semester, status, checklist].map(control => control.boundingBox())
+      const [action, query, term, placement] = await Promise.all(
+        [refresh, search, semester, status].map(control => control.boundingBox())
       )
-      return !!(action && query && term && placement && missing &&
+      return !!(action && query && term && placement &&
         action.y + action.height < query.y && query.y === term.y && term.y === placement.y &&
-        missing.y >= query.y && missing.y + missing.height <= query.y + query.height &&
         query.width > placement.width)
     }).toBe(true)
 
@@ -46,6 +47,24 @@ test.describe('Students Directory', () => {
     await expect(page.getByRole('table').getByText('Alice Johnson')).toBeVisible()
     await expect(page.getByRole('table').getByText('Bob Smith')).toBeVisible()
     await expect(page.getByRole('table').getByText('Charlie Brown')).toBeVisible()
+  })
+
+  test('shows programme and semester registration without treating missing status as No', async ({ page }) => {
+    const table = page.getByRole('table')
+    const alice = table.getByRole('row', { name: /Alice Johnson/ })
+    await expect(table.getByRole('columnheader', { name: 'Student' })).toBeVisible()
+    await expect(table.getByRole('columnheader', { name: 'Registration' })).toBeVisible()
+    await expect(alice.getByText('A01 · DIT', { exact: true })).toBeVisible()
+    await expect(alice.getByRole('cell', { name: 'Registered', exact: true })).toBeVisible()
+    await expect(table.getByRole('row', { name: /Bob Smith/ }).getByRole('cell', { name: 'Not registered', exact: true })).toBeVisible()
+    const charlie = table.getByRole('row', { name: /Charlie Brown/ })
+    await expect(charlie.getByRole('cell', { name: 'Not recorded', exact: true })).toBeVisible()
+    await expect(charlie.getByText('Programme not set', { exact: true })).toBeVisible()
+
+    await page.getByRole('combobox', { name: 'Filter by semester' }).selectOption('all')
+    await expect(alice.getByRole('cell', { name: 'Select a semester', exact: true })).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 843 })
+    await expect(page.getByText('A01 · DIT', { exact: true }).filter({ visible: true })).toBeVisible()
   })
 
   test('can search students by name', async ({ page }) => {
@@ -70,6 +89,22 @@ test.describe('Students Directory', () => {
   test('shows empty state when no match', async ({ page }) => {
     await page.fill('input[placeholder*="Search by name"]', 'NonExistent')
     await expect(page.getByRole('cell', { name: 'No matching records found' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
+  })
+
+  test('downloads only students matching both search and placement filters', async ({ page }) => {
+    await page.getByRole('searchbox', { name: 'Search students' }).fill('li')
+    await page.getByRole('combobox', { name: 'Filter by placement status' }).selectOption('in-progress')
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Export CSV' }).click()
+    ])
+
+    expect(download.suggestedFilename()).toBe('INTRA_Student_Directory_Report.csv')
+    expect(await readFile(await download.path(), 'utf8')).toBe(
+      '\uFEFF"Student Name","Matric Number","Placement Status","Milestone Progress","Document Count"\r\n' +
+      '"Charlie Brown","MATRIC003","In Progress (Searching)","60%","2"\r\n'
+    )
   })
 
   test('opens the selected student profile on click', async ({ page }) => {

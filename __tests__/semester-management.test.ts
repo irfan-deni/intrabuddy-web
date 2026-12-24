@@ -3,12 +3,35 @@ import { getSemesterCounts, getSemesterDeletionRule, type SemesterCounts } from 
 
 const counts = (overrides: Partial<SemesterCounts> = {}): SemesterCounts => ({
   students: 0,
+  students18Weeks: 0,
+  students24Weeks: 0,
+  studentsUnsetDuration: 0,
   templates: 0,
   logbooks: 0,
   applications: 0,
   audits: 0,
   ...overrides
 })
+
+type Filter = { kind: 'eq' | 'is'; column: string; value: unknown }
+type QueryResult = { count: number | null; error: unknown }
+
+const createDb = (handle: (table: string, filters: Filter[]) => QueryResult | Promise<QueryResult>) => {
+  const calls: Array<{ table: string; filters: Filter[] }> = []
+  const from = vi.fn((table: string) => {
+    const filters: Filter[] = []
+    const call = { table, filters }
+    calls.push(call)
+    const query: any = {
+      select: vi.fn(() => query),
+      eq: vi.fn((column: string, value: unknown) => { filters.push({ kind: 'eq', column, value }); return query }),
+      is: vi.fn((column: string, value: unknown) => { filters.push({ kind: 'is', column, value }); return query }),
+      then: (onFulfilled: any, onRejected: any) => Promise.resolve(handle(table, filters)).then(onFulfilled, onRejected)
+    }
+    return query
+  })
+  return { db: { from } as unknown as Parameters<typeof getSemesterCounts>[0], calls }
+}
 
 const semester = (isActive = false) => ({ id: 1, name: 'Test Semester', is_active: isActive })
 
@@ -60,31 +83,50 @@ describe('semester deletion rule', () => {
 
 describe('semester counts', () => {
   it('counts every related table for the requested semester', async () => {
-    const eq = vi.fn().mockResolvedValue({ count: 0, error: null })
-    const select = vi.fn(() => ({ eq }))
-    const from = vi.fn(() => ({ select }))
-    const db = { from } as unknown as Parameters<typeof getSemesterCounts>[0]
+    const { db, calls } = createDb(() => ({ count: 0, error: null }))
 
     const result = await getSemesterCounts(db, 7)
 
-    expect(from).toHaveBeenCalledTimes(5)
-    expect(from.mock.calls.map(([table]) => table)).toEqual([
+    expect(calls.map(({ table }) => table)).toEqual([
+      'student_semesters',
+      'student_semesters',
+      'student_semesters',
       'student_semesters',
       'checklist_templates',
       'weekly_logbook_tracking',
       'job_applications',
       'student_management_audit'
     ])
-    expect(eq).toHaveBeenCalledTimes(5)
-    expect(eq).toHaveBeenCalledWith('semester_id', 7)
+    expect(calls.every(({ filters }) => filters.some(filter => filter.kind === 'eq' && filter.column === 'semester_id' && filter.value === 7))).toBe(true)
     expect(result).toEqual(counts())
+  })
+
+  it('counts 18-week, 24-week, and unset enrollments separately', async () => {
+    const { db, calls } = createDb((table, filters) => {
+      const duration = filters.find(filter => filter.column === 'duration_weeks')
+      if (!duration) return { count: table === 'student_semesters' ? 12 : 0, error: null }
+      if (duration.kind === 'is') return { count: 3, error: null }
+      return { count: duration.value === 18 ? 7 : 2, error: null }
+    })
+
+    const result = await getSemesterCounts(db, 7)
+
+    expect(calls.slice(1, 4).map(({ filters }) => filters.find(filter => filter.column === 'duration_weeks'))).toEqual([
+      { kind: 'eq', column: 'duration_weeks', value: 18 },
+      { kind: 'eq', column: 'duration_weeks', value: 24 },
+      { kind: 'is', column: 'duration_weeks', value: null }
+    ])
+    expect(result).toEqual(counts({
+      students: 12,
+      students18Weeks: 7,
+      students24Weeks: 2,
+      studentsUnsetDuration: 3
+    }))
   })
 
   it('propagates database errors', async () => {
     const error = { code: 'XX000', message: 'count failed' }
-    const eq = vi.fn().mockResolvedValue({ count: null, error })
-    const from = vi.fn(() => ({ select: vi.fn(() => ({ eq })) }))
-    const db = { from } as unknown as Parameters<typeof getSemesterCounts>[0]
+    const { db } = createDb(() => ({ count: null, error }))
 
     await expect(getSemesterCounts(db, 7)).rejects.toMatchObject(error)
   })
