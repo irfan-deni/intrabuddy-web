@@ -34,6 +34,19 @@ test.describe('Semester Management', () => {
     expect(requests).toEqual([{ registration_open: true }, { registration_open: false }])
   })
 
+  test('explains which semester blocks opening registration', async ({ page }) => {
+    const message = 'Registration is already open for "Jan-Jun 2026". Close it first, because only one semester can be open at a time.'
+    await page.route('**/api/semesters/2/registration', route => route.fulfill({
+      status: 409, json: { statusCode: 409, statusMessage: message }
+    }))
+
+    const row = page.getByRole('table').getByRole('row', { name: /Jul-Dec 2025/ })
+    const toggle = row.getByRole('switch', { name: 'Registration for Jul-Dec 2025' })
+    await toggle.click()
+    await expect(page.getByText(message, { exact: true })).toBeVisible()
+    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  })
+
   for (const viewport of [{ width: 1469, height: 843 }, { width: 390, height: 844 }]) {
     test(`shows ended active semesters as closed at ${viewport.width}px`, async ({ page }) => {
       await page.setViewportSize(viewport)

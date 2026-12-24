@@ -63,4 +63,33 @@ describe('semester registration update', () => {
     mocks.service.mockReturnValue({ from: () => ({ update: () => ({ eq: () => ({ select: () => ({ maybeSingle: mocks.result }) }) }) }) })
     await expect(handler()).rejects.toMatchObject({ statusCode: 409, statusMessage: message })
   })
+
+  const failUpdate = (code: string, open: { name: string } | null = null) => {
+    mocks.result.mockResolvedValue({ data: null, error: { code, message: 'internal database detail' } })
+    mocks.service.mockReturnValue({ from: () => ({
+      update: () => ({ eq: () => ({ select: () => ({ maybeSingle: mocks.result }) }) }),
+      select: () => ({ eq: () => ({ neq: () => ({ maybeSingle: async () => ({ data: open, error: null }) }) }) })
+    }) })
+  }
+
+  it('names the semester that already has registration open', async () => {
+    failUpdate('23505', { name: 'INTRA Session 1 2026/2027' })
+    await expect(handler()).rejects.toMatchObject({
+      statusCode: 409,
+      statusMessage: 'Registration is already open for "INTRA Session 1 2026/2027". Close it first, because only one semester can be open at a time.'
+    })
+  })
+
+  it('still explains the conflict when the open semester cannot be found', async () => {
+    failUpdate('23505')
+    await expect(handler()).rejects.toMatchObject({ statusCode: 409, statusMessage: expect.stringContaining('Another semester already has registration open') })
+  })
+
+  it('reports the code but not the internal detail of unexpected errors', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    failUpdate('57014')
+    await expect(handler()).rejects.toMatchObject({
+      statusCode: 500, statusMessage: 'Registration was not changed because of an unexpected database error (code 57014)'
+    })
+  })
 })
