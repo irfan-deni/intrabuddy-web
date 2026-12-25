@@ -18,7 +18,7 @@ export default defineNuxtPlugin(async () => {
   if (!import.meta.dev || !import.meta.client) return
 
   let tracerEvents: {
-    on: (event: 'click' | 'hover', cb: (info: ComponentTraceInfo | undefined) => void) => () => void
+    on: (event: 'click' | 'hover' | 'disabled', cb: (info: ComponentTraceInfo | undefined) => void) => () => void
   }
   let isEnabledRef: { value: boolean }
   let tracerState: TracerState
@@ -41,8 +41,20 @@ export default defineNuxtPlugin(async () => {
     return
   }
 
+  // Nuxt DevTools' inspector shares these events, so only handle picks that were
+  // started here. Otherwise this clears the selection its panel relies on.
+  let isPicking = false
+  tracerEvents.on('disabled', () => {
+    // Wait until the click handlers have run: DevTools disables inspect mode first.
+    queueMicrotask(() => {
+      isPicking = false
+      syncButton()
+    })
+  })
+
   tracerEvents.on('click', async (info) => {
-    if (!info) return
+    if (!info || !isPicking) return
+    isPicking = false
     const file = info.fullpath || `${info.pos[0]}:${info.pos[1]}:${info.pos[2]}`
     const type = info.vnode?.type
     const name = typeof type === 'string' ? type : type?.name || type?.__name || ''
@@ -51,14 +63,15 @@ export default defineNuxtPlugin(async () => {
     await copyText(text)
     showToast(`Copied component: ${text}`)
 
-    // Turn inspect mode off after a successful pick so the page is usable again.
-    setInspectEnabled(false, isEnabledRef, tracerState)
+    // DevTools, which provides the tracer, turns inspect mode off after a pick and
+    // keeps the selection for its panel, so don't clear it here.
     syncButton()
   })
 
   const toggle = () => {
     const next = !isEnabledRef.value
     setInspectEnabled(next, isEnabledRef, tracerState)
+    isPicking = next
     syncButton()
     showToast(next ? 'Inspect mode ON — click a component to copy (Esc to cancel)' : 'Inspect mode OFF')
   }
@@ -80,7 +93,7 @@ export default defineNuxtPlugin(async () => {
 
   const button = createToggleButton(toggle)
   function syncButton() {
-    const on = !!isEnabledRef.value
+    const on = isPicking && !!isEnabledRef.value
     button.textContent = on ? 'Inspect: ON' : 'Inspect'
     button.style.background = on ? '#0f766e' : '#111827'
     button.style.opacity = on ? '1' : '0.72'
