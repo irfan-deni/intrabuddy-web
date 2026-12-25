@@ -17,7 +17,9 @@
       {{ successMessage }}
     </div>
 
-    <article class="rounded-card bg-surface border border-surface-border shadow-sm relative overflow-hidden">
+    <LoadErrorPanel v-if="loadError" title="Couldn't load semesters" :message="loadError" @retry="loadSemesters" />
+
+    <article v-if="!loadError || semesters.length" class="rounded-card bg-surface border border-surface-border shadow-sm relative overflow-hidden">
       <div v-if="isLoading" class="rounded-card absolute inset-0 bg-surface/70 z-10 flex items-center justify-center backdrop-blur-sm">
         <i class="pi pi-spin pi-spinner text-2xl text-sky-600"></i>
       </div>
@@ -327,6 +329,7 @@ const handleActionScroll = () => {
   }
 }
 const errorMessage = ref('')
+const loadError = ref('')
 const successMessage = ref('')
 
 const showForm = ref(false)
@@ -359,6 +362,7 @@ const durationBreakdown = (semester: SemesterOverview) => {
 const loadSemesters = async () => {
   isLoading.value = true
   errorMessage.value = ''
+  loadError.value = ''
   try {
     const data = await $fetch<SemestersResponse>('/api/semesters')
     semesters.value = (data.semesters || []).map(semester => ({
@@ -372,7 +376,7 @@ const loadSemesters = async () => {
     }))
     activeSemesterName.value = semesters.value.find(semester => semester.is_active)?.name || ''
   } catch (error: any) {
-    errorMessage.value = errorText(error, 'Unable to load semesters')
+    loadError.value = requestErrorMessage(error, 'Check your connection and try again.')
   } finally {
     isLoading.value = false
   }

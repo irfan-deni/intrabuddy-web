@@ -14,6 +14,69 @@ test.describe('Students Directory', () => {
     await expect(page.getByRole('searchbox', { name: 'Search students' })).toBeVisible()
   })
 
+  test('names the student before deleting and keeps the dialog open on failure', async ({ page }) => {
+    const deleted: string[] = []
+    let fail = true
+    await page.route('**/api/students/student-1', route => {
+      if (route.request().method() !== 'DELETE') return route.fallback()
+      deleted.push(route.request().url())
+      return fail
+        ? route.fulfill({ status: 404, json: { statusCode: 404, statusMessage: 'Student not found' } })
+        : route.fulfill({ json: { success: true } })
+    })
+    const openDialog = page.getByRole('row', { name: /Alice Johnson/ }).getByRole('button', { name: 'Delete student' })
+    const dialog = page.getByRole('dialog', { name: 'Delete Alice Johnson?' })
+
+    await openDialog.click()
+    await expect(dialog).toContainText('MATRIC001')
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    expect(deleted).toHaveLength(0)
+
+    await openDialog.click()
+    await dialog.getByRole('button', { name: 'Delete student' }).click()
+    await expect(dialog.getByRole('alert')).toHaveText('Student not found')
+
+    fail = false
+    await dialog.getByRole('button', { name: 'Delete student' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(deleted).toHaveLength(2)
+  })
+
+  test('shows a save failure in the form and keeps what was typed', async ({ page }) => {
+    const popups: string[] = []
+    page.on('dialog', dialog => { popups.push(dialog.message()); return dialog.dismiss() })
+    await page.route('**/api/students/student-1', route => route.request().method() === 'PUT'
+      ? route.fulfill({ status: 400, json: { statusCode: 400, statusMessage: 'Invalid profile field', stack: ['internal'] } })
+      : route.fallback())
+
+    await page.getByRole('row', { name: /Alice Johnson/ }).getByRole('button', { name: 'Edit student' }).click()
+    await page.locator('input[type="email"]').fill('alice@example.com')
+    const reason = page.getByLabel('Correction reason')
+    await reason.fill('Fix email')
+    await page.getByRole('button', { name: 'Confirm Enrollment' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: 'Invalid profile field' })).toHaveText('Invalid profile field')
+    await expect(reason).toHaveValue('Fix email')
+    expect(popups).toEqual([])
+  })
+
+  test('shows a failed load as an error and never keeps rows from other filters', async ({ page }) => {
+    await page.route('**/api/students?duration=24', route => route.fulfill({
+      status: 403, json: { statusCode: 403, statusMessage: 'Forbidden' }
+    }))
+    await page.getByRole('combobox', { name: 'Filter by INTRA duration' }).selectOption('24')
+    const alert = page.getByRole('alert').filter({ hasText: 'Couldn\'t load students' })
+    await expect(alert).toContainText('We couldn\'t verify your access')
+    await expect(page.getByText('Alice Johnson')).toHaveCount(0)
+    await expect(page.getByText('No matching records found')).toHaveCount(0)
+
+    await page.unroute('**/api/students?duration=24')
+    await alert.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('table').getByText('Alice Johnson')).toBeVisible()
+    await expect(alert).toHaveCount(0)
+  })
+
   test('separates directory actions from filters and wraps filters on mobile', async ({ page }) => {
     const main = page.getByRole('main')
     const header = main.locator('header').first()

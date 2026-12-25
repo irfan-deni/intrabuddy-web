@@ -87,8 +87,10 @@
         </div>
       </div>
 
+      <LoadErrorPanel v-if="loadError" title="Couldn't load students" :message="loadError" @retry="fetchStudents(true)" />
+
       <!-- Mobile Cards -->
-      <div class="block md:hidden space-y-3">
+      <div v-if="showStudentList" class="block md:hidden space-y-3">
         <div v-if="isLoading" class="py-12 text-center">
           <i class="pi pi-spin pi-spinner text-2xl text-sky-600"></i>
         </div>
@@ -127,7 +129,7 @@
               <button v-if="isSuperCoordinator" class="rounded-control h-7 w-7 bg-slate-900 text-white flex items-center justify-center" @click.stop="editStudent(student)">
                 <i class="pi pi-pencil text-[8px]"></i>
               </button>
-              <button v-if="isSuperCoordinator" class="rounded-control h-7 w-7 border border-slate-900 text-slate-800 flex items-center justify-center" @click.stop="deleteStudent(student.id)">
+              <button v-if="isSuperCoordinator" class="rounded-control h-7 w-7 border border-slate-900 text-slate-800 flex items-center justify-center" @click.stop="openDelete(student)">
                 <i class="pi pi-trash text-[8px]"></i>
               </button>
             </div>
@@ -136,7 +138,7 @@
       </div>
 
       <!-- Desktop Table -->
-      <article class="rounded-card overflow-hidden hidden md:block bg-surface border border-surface-border shadow-sm relative">
+      <article v-if="showStudentList" class="rounded-card overflow-hidden hidden md:block bg-surface border border-surface-border shadow-sm relative">
         <div v-if="isLoading" class="rounded-card absolute inset-0 bg-surface/70 backdrop-blur-[2px] z-20 flex items-center justify-center">
           <i class="pi pi-spin pi-spinner text-3xl text-sky-600"></i>
         </div>
@@ -195,7 +197,7 @@
                     <button v-if="isSuperCoordinator" class="rounded-control flex h-8 w-8 shrink-0 items-center justify-center bg-slate-900 text-white hover:brightness-150" aria-label="Edit student" title="Edit" @click="editStudent(student)">
                       <i class="pi pi-pencil text-[10px]" aria-hidden="true"></i>
                     </button>
-                    <button v-if="isSuperCoordinator" class="rounded-control flex h-8 w-8 shrink-0 items-center justify-center border border-slate-900 text-slate-800 hover:bg-slate-900 hover:text-white" aria-label="Delete student" title="Delete" @click="deleteStudent(student.id)">
+                    <button v-if="isSuperCoordinator" class="rounded-control flex h-8 w-8 shrink-0 items-center justify-center border border-slate-900 text-slate-800 hover:bg-slate-900 hover:text-white" aria-label="Delete student" title="Delete" @click="openDelete(student)">
                       <i class="pi pi-trash text-[10px]" aria-hidden="true"></i>
                     </button>
                     <button class="rounded-control flex h-8 w-8 shrink-0 items-center justify-center bg-surface-muted text-text-muted hover:bg-surface-hover hover:text-text-primary" aria-label="View student" title="View" @click="selectStudent(student)">
@@ -252,10 +254,29 @@
           <label v-if="editingId" class="block text-sm font-medium text-text-muted">Correction reason
             <textarea v-model="editReason" required maxlength="2000" rows="2" class="rounded-control mt-2 w-full bg-surface-muted border border-surface-control text-text-primary p-3" />
           </label>
+          <p v-if="saveError" role="alert" class="rounded-card border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800">{{ saveError }}</p>
           <button type="submit" :disabled="isSaving" class="portal-primary-action w-full">
             {{ isSaving ? 'Syncing...' : 'Confirm Enrollment' }}
           </button>
         </form>
+      </div>
+    </div>
+
+    <!-- Delete Confirmation -->
+    <div v-if="deleteTarget" class="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/90 p-4 sm:p-6" @keydown.esc="closeDelete">
+      <div role="dialog" aria-modal="true" aria-labelledby="delete-student-title" aria-describedby="delete-student-description" class="rounded-dialog max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto border border-surface-border bg-surface p-6 shadow-2xl sm:p-10">
+        <h2 id="delete-student-title" class="break-words text-xl font-semibold text-text-primary">Delete {{ deleteTarget.full_name }}?</h2>
+        <p class="mt-1 text-sm text-text-muted">{{ deleteTarget.student_id || 'No matric number' }}</p>
+        <p id="delete-student-description" class="mt-4 rounded-card border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800">
+          This permanently removes their account, semester enrolments, placement applications and notifications. You can't undo this.
+        </p>
+        <p v-if="deleteError" role="alert" class="mt-4 text-sm font-medium text-rose-800">{{ deleteError }}</p>
+        <div class="mt-6 flex gap-3">
+          <button ref="deleteCancel" type="button" :disabled="isDeleting" class="rounded-control min-h-11 flex-1 border border-surface-control px-4 text-sm font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-50" @click="closeDelete">Cancel</button>
+          <button type="button" :disabled="isDeleting" class="rounded-control min-h-11 flex-1 bg-rose-700 px-4 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-50" @click="confirmDelete">
+            {{ isDeleting ? 'Deleting...' : 'Delete student' }}
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -358,6 +379,10 @@ const studentsUrl = () => {
   return `/api/students${qs ? `?${qs}` : ''}`
 }
 
+const loadError = ref('')
+// After a failed load, only keep rows that belong to the current filters.
+const showStudentList = computed(() => !loadError.value || loadedStudentsUrl.value === studentsUrl())
+
 const canExportCsv = computed(() =>
   !isRefreshing.value && loadedStudentsUrl.value === studentsUrl() && filteredStudents.value.length > 0
 )
@@ -370,6 +395,7 @@ const changeSemester = () => {
 
 const fetchStudents = async (force = false) => {
   isRefreshing.value = true
+  loadError.value = ''
   const url = studentsUrl()
   const cached = pageCache.read<{ students: any[] }>(url)
   if (cached) {
@@ -384,7 +410,7 @@ const fetchStudents = async (force = false) => {
       loadedStudentsUrl.value = url
     }
   } catch (error) {
-    console.error('Fetch failed')
+    if (studentsUrl() === url) loadError.value = requestErrorMessage(error, 'Check your connection and try again.')
   } finally {
     if (studentsUrl() === url) {
       isLoading.value = false
@@ -414,14 +440,20 @@ const selectStudent = (student: any) => {
   navigateTo({ path: '/student', query: { id: student.id, ...(semester && semester !== 'all' ? { semester_id: String(semester) } : {}) } })
 }
 
+const saveError = ref('')
+
 const saveStudent = async () => {
+  saveError.value = ''
+  if (!editingId.value && !form.value.programme_id) {
+    saveError.value = 'Select a programme first.'
+    return
+  }
   isSaving.value = true
   try {
     if (editingId.value) {
       const { programme_id: _ignored, ...profileFields } = form.value
       await $fetch(`/api/students/${editingId.value}`, { method: 'PUT', body: { ...profileFields, reason: editReason.value, ...(semesterFilter.value && semesterFilter.value !== 'all' ? { semester_id: semesterFilter.value } : {}) } })
     } else {
-      if (!form.value.programme_id) throw new Error('Select a programme')
       await $fetch('/api/students', { method: 'POST', body: form.value })
     }
     pageCache.clear()
@@ -429,34 +461,54 @@ const saveStudent = async () => {
     closeModal()
   } catch (error: any) {
     console.error('Save failed:', error)
-    console.error('Error data:', error?.data)
-    console.error('Error response:', error?.response)
-    alert(JSON.stringify(error?.data || error?.message || error, null, 2))
+    saveError.value = requestErrorMessage(error, 'The student wasn\'t saved. Check your connection and try again.')
   } finally {
     isSaving.value = false
   }
 }
 
 const editStudent = (student: any) => {
+  saveError.value = ''
   editReason.value = ''
   editingId.value = student.id
   form.value = { full_name: student.full_name, student_id: student.student_id || '', email: student.email || '', phone_number: student.phone_number || '' }
   showModal.value = true
 }
 
-const deleteStudent = async (id: string) => {
-  if (confirm('Permanently remove record?')) {
-    try {
-      await $fetch(`/api/students/${id}`, { method: 'DELETE' })
-      pageCache.clear()
-      await fetchStudents()
-    } catch (error) {
-      alert('Delete failed')
-    }
+const deleteTarget = ref<{ id: string; full_name: string; student_id?: string | null } | null>(null)
+const deleteError = ref('')
+const isDeleting = ref(false)
+const deleteCancel = ref<HTMLButtonElement | null>(null)
+
+const openDelete = async (student: any) => {
+  deleteError.value = ''
+  deleteTarget.value = student
+  await nextTick()
+  deleteCancel.value?.focus()
+}
+
+const closeDelete = () => {
+  if (!isDeleting.value) deleteTarget.value = null
+}
+
+const confirmDelete = async () => {
+  if (!deleteTarget.value || isDeleting.value) return
+  isDeleting.value = true
+  deleteError.value = ''
+  try {
+    await $fetch(`/api/students/${deleteTarget.value.id}`, { method: 'DELETE' })
+    deleteTarget.value = null
+    pageCache.clear()
+    await fetchStudents()
+  } catch (error) {
+    deleteError.value = requestErrorMessage(error, 'The student wasn\'t deleted. Check your connection and try again.')
+  } finally {
+    isDeleting.value = false
   }
 }
 
 const openAddModal = () => {
+  saveError.value = ''
   editingId.value = null
   form.value = { full_name: '', student_id: '', email: '', phone_number: '', programme_id: 0 }
   if (!programmes.value.length) void fetchProgrammes()

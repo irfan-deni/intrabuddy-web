@@ -10,6 +10,20 @@ test.describe('Semester Management', () => {
     await expect(page.getByRole('table').getByText('Jan-Jun 2026', { exact: true })).toBeVisible({ timeout: 25_000 })
   })
 
+  test('shows a failed load as an error, not an empty list, and can retry', async ({ page }) => {
+    const forbidden = { status: 403, json: { statusCode: 403, statusMessage: 'Forbidden' } }
+    await page.route('**/api/semesters', route => route.fulfill(forbidden))
+    await page.reload()
+    const alert = page.getByRole('alert').filter({ hasText: 'Couldn\'t load semesters' })
+    await expect(alert).toContainText('We couldn\'t verify your access')
+    await expect(page.getByText('No semesters defined')).toHaveCount(0)
+
+    await page.unroute('**/api/semesters')
+    await alert.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('table').getByText('Jan-Jun 2026', { exact: true })).toBeVisible()
+    await expect(alert).toHaveCount(0)
+  })
+
   test('shows record counts for each semester', async ({ page }) => {
     const table = page.getByRole('table')
     await expect(table.getByText('Jan-Jun 2026')).toBeVisible()
