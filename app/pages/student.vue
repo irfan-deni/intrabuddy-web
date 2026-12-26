@@ -49,6 +49,7 @@
       {{ errorMessage }}
     </div>
     <p v-if="managementError" role="alert" class="text-sm text-rose-700">{{ managementError }}</p>
+    <p v-if="alertNotice" role="status" class="rounded-card border border-teal-200 bg-teal-100 p-4 text-sm font-medium text-teal-900">{{ alertNotice }}</p>
 
     <div v-if="!studentId" class="rounded-card bg-surface py-20 text-center border-2 border-dashed border-surface-border">
       <i class="pi pi-user-plus text-4xl mb-4 text-stone-100"></i>
@@ -182,7 +183,7 @@
     <!-- Checklist Override Modal -->
     <div v-if="showChecklistOverride" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 backdrop-blur-sm p-4 sm:p-6">
       <div class="rounded-dialog max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto bg-surface w-full max-w-md p-6 sm:p-8 border border-surface-border shadow-2xl relative">
-        <button class="rounded-control absolute top-6 right-6 text-text-muted hover:text-slate-800 transition-colors" @click="showChecklistOverride = false">
+        <button class="rounded-control absolute top-6 right-6 text-text-muted hover:text-slate-800 transition-colors" @click="closeOverride">
           <i class="pi pi-times"></i>
         </button>
         <h2 class="text-lg font-black text-slate-800 uppercase tracking-widest mb-6">{{ checklistOverrideTarget?.is_completed ? 'Revert Checklist Item' : 'Override Checklist Item' }}</h2>
@@ -193,8 +194,9 @@
             <textarea id="checklist-correction-reason" v-model="checklistOverrideReason" rows="3" required maxlength="2000" placeholder="Explain why this item is being manually overridden..."
               class="w-full bg-surface-muted border border-surface-control rounded-control px-4 py-3 text-xs font-bold uppercase tracking-widest focus:border-sky-700 focus:ring-1 focus:ring-sky-700 outline-none transition-all resize-none text-slate-800"></textarea>
           </div>
+          <p v-if="overrideError" role="alert" class="rounded-card border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800">{{ overrideError }}</p>
           <div class="flex gap-4">
-            <button type="button" class="rounded-control flex-1 h-12 border border-surface-control text-text-muted font-black text-[10px] uppercase tracking-widest hover:bg-surface-hover transition-all" @click="showChecklistOverride = false">Cancel</button>
+            <button type="button" class="rounded-control flex-1 h-12 border border-surface-control text-text-muted font-black text-[10px] uppercase tracking-widest hover:bg-surface-hover transition-all" @click="closeOverride">Cancel</button>
             <button type="submit" :disabled="isSavingOverride" class="rounded-control flex-1 h-12 bg-sky-700 text-white font-black text-[10px] uppercase tracking-widest hover:bg-sky-800 transition-all disabled:opacity-30">
               {{ isSavingOverride ? 'Saving...' : 'Confirm Override' }}
             </button>
@@ -206,7 +208,7 @@
     <!-- Job Application Override Modal -->
     <div v-if="showAppOverride" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 backdrop-blur-sm p-4 sm:p-6">
       <div class="rounded-dialog max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto bg-surface w-full max-w-md p-6 sm:p-8 border border-surface-border shadow-2xl relative">
-        <button class="rounded-control absolute top-6 right-6 text-text-muted hover:text-slate-800 transition-colors" @click="showAppOverride = false">
+        <button class="rounded-control absolute top-6 right-6 text-text-muted hover:text-slate-800 transition-colors" @click="closeOverride">
           <i class="pi pi-times"></i>
         </button>
         <h2 class="text-lg font-black text-slate-800 uppercase tracking-widest mb-6">Override Application Status</h2>
@@ -228,8 +230,9 @@
             <textarea id="application-correction-reason" v-model="appOverrideReason" rows="3" required maxlength="2000" placeholder="Explain why this status is being overridden..."
               class="w-full bg-surface-muted border border-surface-control rounded-control px-4 py-3 text-xs font-bold uppercase tracking-widest focus:border-sky-700 focus:ring-1 focus:ring-sky-700 outline-none transition-all resize-none text-slate-800"></textarea>
           </div>
+          <p v-if="overrideError" role="alert" class="rounded-card border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800">{{ overrideError }}</p>
           <div class="flex gap-4">
-            <button type="button" class="rounded-control flex-1 h-12 border border-surface-control text-text-muted font-black text-[10px] uppercase tracking-widest hover:bg-surface-hover transition-all" @click="showAppOverride = false">Cancel</button>
+            <button type="button" class="rounded-control flex-1 h-12 border border-surface-control text-text-muted font-black text-[10px] uppercase tracking-widest hover:bg-surface-hover transition-all" @click="closeOverride">Cancel</button>
             <button type="submit" :disabled="isSavingOverride" class="rounded-control flex-1 h-12 bg-sky-700 text-white font-black text-[10px] uppercase tracking-widest hover:bg-sky-800 transition-all disabled:opacity-30">
               {{ isSavingOverride ? 'Saving...' : 'Confirm Override' }}
             </button>
@@ -240,7 +243,7 @@
     <!-- Send Alert Modal -->
     <div v-if="isAlertModalOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 backdrop-blur-sm p-4 sm:p-6">
       <div class="rounded-dialog max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto bg-surface w-full max-w-md p-6 sm:p-8 border border-surface-border shadow-2xl relative">
-        <button class="rounded-control absolute top-6 right-6 text-text-muted hover:text-slate-800 transition-colors" @click="isAlertModalOpen = false">
+        <button class="rounded-control absolute top-6 right-6 text-text-muted hover:text-slate-800 transition-colors" @click="closeAlertModal">
           <i class="pi pi-times"></i>
         </button>
         <h2 class="text-lg font-black text-slate-800 uppercase tracking-widest mb-2">Send Alert</h2>
@@ -260,8 +263,9 @@
             <textarea v-model="alertBody" rows="4" required placeholder="Enter alert message..."
               class="w-full bg-surface-muted border border-surface-control rounded-control px-4 py-3 text-xs font-bold uppercase tracking-widest focus:border-sky-700 focus:ring-1 focus:ring-sky-700 outline-none transition-all resize-none text-slate-800"></textarea>
           </div>
+          <p v-if="alertError" role="alert" class="rounded-card border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800">{{ alertError }}</p>
           <div class="flex gap-4">
-            <button type="button" class="rounded-control flex-1 h-12 border border-surface-control text-text-muted font-black text-[10px] uppercase tracking-widest hover:bg-surface-hover transition-all" @click="isAlertModalOpen = false">Cancel</button>
+            <button type="button" class="rounded-control flex-1 h-12 border border-surface-control text-text-muted font-black text-[10px] uppercase tracking-widest hover:bg-surface-hover transition-all" @click="closeAlertModal">Cancel</button>
             <button type="submit" :disabled="isSendingAlert" class="rounded-control flex-1 h-12 bg-sky-700 text-white font-black text-[10px] uppercase tracking-widest hover:bg-sky-800 transition-all disabled:opacity-30">
               {{ isSendingAlert ? 'Sending...' : 'Send Alert' }}
             </button>
@@ -350,6 +354,8 @@ const isAlertModalOpen = ref(false)
 const alertTitle = ref('')
 const alertBody = ref('')
 const isSendingAlert = ref(false)
+const alertError = ref('')
+const alertNotice = ref('')
 const studentName = ref('')
 const studentNumber = ref<string | null>(null)
 
@@ -500,8 +506,19 @@ const loadStudentData = async (id: string, semester: Promise<number | null>, req
   }
 }
 
+const overrideError = ref('')
+
+const closeOverride = () => {
+  if (isSavingOverride.value) return
+  showChecklistOverride.value = false
+  showAppOverride.value = false
+  // A failed override can mean the record changed elsewhere, so load it again.
+  if (overrideError.value) void refreshManagement()
+}
+
 const overrideChecklist = async (item: ChecklistItem) => {
    if (!canCorrectChecklist(item)) return
+  overrideError.value = ''
   checklistOverrideTarget.value = item
   checklistOverrideReason.value = ''
   showChecklistOverride.value = true
@@ -509,6 +526,7 @@ const overrideChecklist = async (item: ChecklistItem) => {
 
 const confirmChecklistOverride = async () => {
   if (!checklistOverrideTarget.value || !studentId.value) return
+  overrideError.value = ''
   isSavingOverride.value = true
   try {
     const target = checklistOverrideTarget.value
@@ -519,9 +537,8 @@ const confirmChecklistOverride = async () => {
     showChecklistOverride.value = false
     pageCache.clear()
     await refreshManagement()
-  } catch (error: any) {
-    alert(error?.data?.statusMessage || 'Override failed')
-    await refreshManagement()
+  } catch (error) {
+    overrideError.value = requestErrorMessage(error, 'The change wasn\'t saved. Check your connection and try again.')
   } finally {
     isSavingOverride.value = false
   }
@@ -529,6 +546,7 @@ const confirmChecklistOverride = async () => {
 
 const openApplicationOverride = (application: ApplicationRow) => {
   if (!canCorrectApplication(application)) return
+  overrideError.value = ''
   appOverrideTarget.value = application
   appOverrideStatus.value = application.status || 'Pending'
   appOverrideReason.value = ''
@@ -537,6 +555,7 @@ const openApplicationOverride = (application: ApplicationRow) => {
 
 const confirmAppOverride = async () => {
   if (!appOverrideTarget.value || !studentId.value) return
+  overrideError.value = ''
   isSavingOverride.value = true
   try {
     await $fetch(`/api/students/${studentId.value}/applications/${appOverrideTarget.value.id}`, {
@@ -546,15 +565,20 @@ const confirmAppOverride = async () => {
     showAppOverride.value = false
     pageCache.clear()
     await refreshManagement()
-  } catch (error: any) {
-    alert(error?.data?.statusMessage || 'Override failed')
-    await refreshManagement()
+  } catch (error) {
+    overrideError.value = requestErrorMessage(error, 'The change wasn\'t saved. Check your connection and try again.')
   } finally {
     isSavingOverride.value = false
   }
 }
 
+const closeAlertModal = () => {
+  if (!isSendingAlert.value) isAlertModalOpen.value = false
+}
+
 const openAlertModal = () => {
+  alertError.value = ''
+  alertNotice.value = ''
   alertTitle.value = ''
   alertBody.value = ''
   isAlertModalOpen.value = true
@@ -562,6 +586,7 @@ const openAlertModal = () => {
 
 const sendAlert = async () => {
   if (!studentId.value || !alertTitle.value || !alertBody.value) return
+  alertError.value = ''
   isSendingAlert.value = true
   try {
     await $fetch('/api/notifications', {
@@ -574,9 +599,9 @@ const sendAlert = async () => {
       }
     })
     isAlertModalOpen.value = false
-    alert('Alert sent')
-  } catch {
-    alert('Failed to send alert')
+    alertNotice.value = `Alert sent to ${studentName.value}.`
+  } catch (error) {
+    alertError.value = requestErrorMessage(error, 'The alert wasn\'t sent. Check your connection and try again.')
   } finally {
     isSendingAlert.value = false
   }
@@ -652,6 +677,7 @@ watch([studentId, requestedSemesterId], () => {
   selectedSemesterId.value = null
   studentName.value = ''
   studentNumber.value = null
+  alertNotice.value = ''
   void refreshManagement(requestedSemesterId.value)
 })
 onBeforeUnmount(closeWalletPreview)

@@ -43,7 +43,7 @@
       </button>
       <button
         class="rounded-control px-4 py-2 text-[9px] font-black uppercase tracking-widest border border-dashed border-surface-control text-text-muted hover:border-slate-900 hover:text-slate-800 transition-all"
-        @click="showCategoryForm = true"
+        @click="openCategoryForm"
       >
         <i aria-hidden="true" class="pi pi-pencil mr-1"></i> Manage
       </button>
@@ -69,7 +69,7 @@
           <button class="rounded-control h-8 w-8 flex items-center justify-center bg-slate-900 text-white" @click="editFaq(faq)">
             <i class="pi pi-pencil text-[10px]"></i>
           </button>
-          <button class="rounded-control h-8 w-8 flex items-center justify-center border border-slate-900 text-slate-800 hover:bg-slate-900 hover:text-white" @click="confirmDelete(faq.id)">
+          <button :aria-label="`Delete ${faq.question}`" class="rounded-control h-8 w-8 flex items-center justify-center border border-slate-900 text-slate-800 hover:bg-slate-900 hover:text-white" @click="confirmDelete(faq)">
             <i class="pi pi-trash text-[10px]"></i>
           </button>
         </div>
@@ -136,6 +136,7 @@
                 class="w-full bg-surface-muted border border-surface-control rounded-control px-4 py-3 text-xs font-black uppercase tracking-widest focus:border-sky-700 focus:ring-1 focus:ring-sky-700 outline-none transition-all text-slate-800 placeholder:text-text-muted">
             </div>
 
+            <p v-if="saveError" role="alert" class="rounded-card border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800">{{ saveError }}</p>
             <button type="submit" :disabled="isSaving" class="rounded-control w-full bg-sky-700 text-white h-14 font-black text-[10px] uppercase tracking-[0.3em] hover:bg-sky-800 transition-all disabled:opacity-30 mt-4">
               {{ isSaving ? 'Processing...' : 'Sync Entry' }}
             </button>
@@ -158,7 +159,7 @@
                 <span class="font-black text-slate-800 uppercase tracking-tight text-xs">{{ cat.name }}</span>
                 <p v-if="cat.description" class="text-[9px] font-bold text-text-muted uppercase tracking-tighter mt-1">{{ cat.description }}</p>
               </div>
-              <button class="rounded-control h-8 w-8 flex items-center justify-center border border-red-400 text-red-700 hover:bg-red-700 hover:text-white transition-all" @click="deleteCategory(cat.id)">
+              <button :aria-label="`Remove ${cat.name}`" class="rounded-control h-8 w-8 flex items-center justify-center border border-red-400 text-red-700 hover:bg-red-700 hover:text-white transition-all" @click="deleteCategory(cat)">
                 <i class="pi pi-trash text-[10px]"></i>
               </button>
             </div>
@@ -177,6 +178,7 @@
               <input v-model="catForm.description" type="text" placeholder="Brief description"
                 class="w-full bg-surface-muted border border-surface-control rounded-control px-4 py-3 text-xs font-black uppercase tracking-widest focus:border-sky-700 focus:ring-1 focus:ring-sky-700 outline-none transition-all text-slate-800">
             </div>
+            <p v-if="categoryError" role="alert" class="rounded-card border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800">{{ categoryError }}</p>
             <button type="submit" :disabled="isSavingCat"
               class="rounded-control w-full bg-sky-700 text-white h-12 font-black text-[10px] uppercase tracking-[0.3em] hover:bg-sky-800 transition-all disabled:opacity-30">
               {{ isSavingCat ? 'Adding...' : 'Add Category' }}
@@ -185,10 +187,13 @@
         </div>
       </div>
     </Teleport>
+
+    <ConfirmDialog v-model="confirmation" />
   </div>
 </template>
 
 <script setup lang="ts">
+import type { Confirmation } from '~/types/confirmation'
 import type { Database } from '~/types/supabase'
 definePageMeta({
   requiredRole: 'coordinator'
@@ -219,7 +224,17 @@ const form = ref({ category_id: null as number | null, question: '', answer: '',
 const showCategoryForm = ref(false)
 const catForm = ref({ name: '', description: '' })
 
+const saveError = ref('')
+const categoryError = ref('')
+const confirmation = ref<Confirmation | null>(null)
+
+const openCategoryForm = () => {
+  categoryError.value = ''
+  showCategoryForm.value = true
+}
+
 const saveCategory = async () => {
+  categoryError.value = ''
   isSavingCat.value = true
   try {
     const { error } = await supabase.from('faq_categories').insert({
@@ -231,22 +246,29 @@ const saveCategory = async () => {
     catForm.value = { name: '', description: '' }
     pageCache.invalidate('/api/faqs')
     await fetchInitialData(true)
-  } catch (error: any) {
-    alert('Failed to add category')
+  } catch (error) {
+    categoryError.value = requestErrorMessage(error, 'The category wasn\'t added. Check your connection and try again.')
   } finally {
     isSavingCat.value = false
   }
 }
 
-const deleteCategory = async (id: number) => {
-  if (!confirm('Remove this category? Articles in this category will become uncategorized.')) return
-  try {
-    await supabase.from('faqs').update({ category_id: null }).eq('category_id', id)
-    await supabase.from('faq_categories').delete().eq('id', id)
-    pageCache.invalidate('/api/faqs')
-    await fetchInitialData(true)
-  } catch (error: any) {
-    alert('Delete failed')
+const deleteCategory = (category: CategoryRow) => {
+  confirmation.value = {
+    title: `Remove ${category.name}?`,
+    message: 'Its articles stay in the library but will no longer have a category. You can\'t undo this.',
+    confirmLabel: 'Remove category',
+    busyLabel: 'Removing...',
+    danger: true,
+    errorFallback: 'The category wasn\'t removed. Check your connection and try again.',
+    action: async () => {
+      const { error: articlesError } = await supabase.from('faqs').update({ category_id: null }).eq('category_id', category.id)
+      if (articlesError) throw articlesError
+      const { error } = await supabase.from('faq_categories').delete().eq('id', category.id)
+      if (error) throw error
+      pageCache.invalidate('/api/faqs')
+      await fetchInitialData(true)
+    }
   }
 }
 
@@ -290,6 +312,7 @@ const fetchInitialData = async (force = false) => {
 }
 
 const saveFaq = async () => {
+  saveError.value = ''
   isSaving.value = true
   try {
     const keywords = form.value.keywordsStr
@@ -313,8 +336,8 @@ const saveFaq = async () => {
     pageCache.invalidate('/api/faqs')
     await fetchInitialData(true)
     closeModal()
-  } catch (error: any) {
-    alert('Save failed')
+  } catch (error) {
+    saveError.value = requestErrorMessage(error, 'The article wasn\'t saved. Check your connection and try again.')
   } finally {
     isSaving.value = false
   }
@@ -336,19 +359,28 @@ const editFaq = (faq: FaqRow) => {
   }
 }
 
-const confirmDelete = async (id: number) => {
-  if (confirm('Archive entry?')) {
-    try {
-      await supabase.from('faqs').delete().eq('id', id)
+const confirmDelete = (faq: FaqRow) => {
+  confirmation.value = {
+    title: 'Delete this article?',
+    detail: faq.question,
+    message: 'This permanently removes the article from the FAQ library. You can\'t undo this.',
+    confirmLabel: 'Delete article',
+    busyLabel: 'Deleting...',
+    danger: true,
+    errorFallback: 'The article wasn\'t deleted. Check your connection and try again.',
+    action: async () => {
+      const { error } = await supabase.from('faqs').delete().eq('id', faq.id)
+      // Chat messages keep a reference to the article that answered them.
+      if (error?.code === '23503') throw { statusMessage: 'This article can\'t be deleted because chatbot conversations refer to it. Edit it instead.' }
+      if (error) throw error
       pageCache.invalidate('/api/faqs')
       await fetchInitialData(true)
-    } catch (error: any) {
-      alert('Delete failed')
     }
   }
 }
 
 const closeModal = () => {
+  saveError.value = ''
   showModal.value = false
   editingId.value = null
   form.value = { category_id: null, question: '', answer: '', keywordsStr: '' }

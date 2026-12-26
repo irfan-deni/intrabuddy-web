@@ -117,7 +117,7 @@
               <div class="break-words text-sm font-semibold text-slate-800">{{ msg.title }}</div>
               <AnnouncementBody :body="msg.body" :image-paths="msg.image_paths" compact class="mt-1" />
             </div>
-            <button class="rounded-control h-8 w-8 border border-red-400 text-red-700 hover:bg-red-700 hover:text-white flex items-center justify-center flex-shrink-0 ml-2" @click="deleteBroadcast(msg.id)">
+            <button :aria-label="`Delete ${msg.title}`" class="rounded-control h-8 w-8 border border-red-400 text-red-700 hover:bg-red-700 hover:text-white flex items-center justify-center flex-shrink-0 ml-2" @click="deleteBroadcast(msg)">
               <i class="pi pi-trash text-[10px]"></i>
             </button>
           </div>
@@ -157,7 +157,7 @@
                 {{ formatDateTime(msg.sent_at) }}
               </td>
               <td class="px-8 py-5 text-right">
-                <button class="rounded-control h-8 w-8 border border-red-400 text-red-700 hover:bg-red-700 hover:text-white flex items-center justify-center transition-all" @click="deleteBroadcast(msg.id)">
+                <button :aria-label="`Delete ${msg.title}`" class="rounded-control h-8 w-8 border border-red-400 text-red-700 hover:bg-red-700 hover:text-white flex items-center justify-center transition-all" @click="deleteBroadcast(msg)">
                   <i class="pi pi-trash text-[10px]"></i>
                 </button>
               </td>
@@ -179,10 +179,13 @@
         </div>
       </div>
     </Transition>
+
+    <ConfirmDialog v-model="confirmation" />
   </div>
 </template>
 
 <script setup lang="ts">
+import type { Confirmation } from '~/types/confirmation'
 import type { Database } from '~/types/supabase'
 import { downloadCsv } from '~/utils/csv'
 import { BROADCAST_IMAGE_LIMIT, imageMatchesType, imageValidationError } from '~/utils/broadcast-attachments'
@@ -311,14 +314,22 @@ const downloadAuditTrail = async () => {
   downloadCsv('Broadcast_Audit_Trail.csv', [['Date Sent', 'Message Title', 'Target Cohort / Segment', 'Sent By'], ...rows])
 }
 
-const deleteBroadcast = async (id: number) => {
-  if (!confirm('Permanently delete this transmission record?')) return
-  try {
-    await $fetch(`/api/broadcasts/${id}`, { method: 'DELETE' })
-    pageCache.invalidate('/api/broadcasts')
-    await fetchBroadcasts(true)
-  } catch (error) {
-    alert('Delete failed')
+const confirmation = ref<Confirmation | null>(null)
+
+const deleteBroadcast = (broadcast: Broadcast) => {
+  confirmation.value = {
+    title: 'Delete this announcement?',
+    detail: broadcast.title || 'Untitled',
+    message: 'This permanently removes the announcement and its images from the broadcast history. You can\'t undo this.',
+    confirmLabel: 'Delete announcement',
+    busyLabel: 'Deleting...',
+    danger: true,
+    errorFallback: 'The announcement wasn\'t deleted. Check your connection and try again.',
+    action: async () => {
+      await $fetch(`/api/broadcasts/${broadcast.id}`, { method: 'DELETE' })
+      pageCache.invalidate('/api/broadcasts')
+      await fetchBroadcasts(true)
+    }
   }
 }
 

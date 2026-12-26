@@ -159,18 +159,17 @@ test.describe('Semester Management', () => {
       if (request.url().includes('/api/administration/configuration')) requests.push(request.postDataJSON())
     })
 
-    let dialogMessage = ''
-    page.once('dialog', async dialog => {
-      dialogMessage = dialog.message()
-      await dialog.accept()
-    })
-
     const row = page.getByRole('table').getByRole('row', { name: /Jul-Dec 2025/ })
     await row.getByRole('button', { name: 'More actions for Jul-Dec 2025' }).click()
     await page.getByRole('button', { name: 'Set active', exact: true }).click()
 
+    const dialog = page.getByRole('dialog', { name: 'Activate Jul-Dec 2025?' })
+    await expect(dialog).toBeVisible()
+    expect(requests).toEqual([])
+    await dialog.getByRole('button', { name: 'Set active' }).click()
+
     await expect(page.getByText('Semester activated', { exact: true })).toBeVisible()
-    expect(dialogMessage).toContain('Activate "Jul-Dec 2025"')
+    await expect(dialog).toHaveCount(0)
     expect(requests).toContainEqual({ action: 'semester.activate', payload: { id: 2 } })
   })
 })

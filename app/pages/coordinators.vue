@@ -31,7 +31,7 @@
                 <div class="text-sm font-medium text-text-muted truncate mt-0.5">{{ coordinator.email }}</div>
               </div>
             </div>
-            <button class="rounded-control h-8 w-8 border border-slate-900 text-slate-800 hover:bg-slate-900 hover:text-white flex items-center justify-center ml-2" @click="deleteCoordinator(coordinator.id, coordinator.full_name)">
+            <button :aria-label="`Delete ${coordinator.full_name}`" class="rounded-control h-8 w-8 border border-slate-900 text-slate-800 hover:bg-slate-900 hover:text-white flex items-center justify-center ml-2" @click="deleteCoordinator(coordinator.id, coordinator.full_name)">
               <i class="pi pi-trash text-[8px]"></i>
             </button>
           </div>
@@ -98,6 +98,7 @@
                     </button>
                     <button
                       v-else
+                      :aria-label="`Delete ${coordinator.full_name}`"
                       class="rounded-control h-8 w-8 border border-slate-900 text-slate-800 hover:bg-slate-900 hover:text-white transition-all flex items-center justify-center"
                       @click="deleteCoordinator(coordinator.id, coordinator.full_name)"
                     >
@@ -131,17 +132,21 @@
             <label class="text-xs font-semibold text-text-muted">Temporary Password</label>
             <input v-model="form.password" type="password" required minlength="6" class="rounded-control w-full bg-surface-muted border border-surface-control px-5 py-4 text-sm font-medium focus:border-sky-700 focus:ring-1 focus:ring-sky-700 outline-none transition-all">
           </div>
+          <p v-if="saveError" role="alert" class="rounded-card border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800">{{ saveError }}</p>
           <button type="submit" :disabled="isSaving" class="rounded-control w-full bg-sky-700 text-white h-16 font-semibold text-sm hover:bg-sky-800 transition-all disabled:opacity-30">
             {{ isSaving ? 'Creating...' : 'Create Coordinator' }}
           </button>
         </form>
       </div>
     </div>
+
+    <ConfirmDialog v-model="confirmation" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { useCoordinatorPrivileges } from '~/composables/useCoordinatorPrivileges'
+import type { Confirmation } from '~/types/confirmation'
 
 definePageMeta({
   requiredRole: 'coordinator',
@@ -197,7 +202,11 @@ const formatDate = (date: string | null) => {
   })
 }
 
+const saveError = ref('')
+const confirmation = ref<Confirmation | null>(null)
+
 const saveCoordinator = async () => {
+  saveError.value = ''
   isSaving.value = true
   try {
     await $fetch('/api/coordinators', {
@@ -206,25 +215,30 @@ const saveCoordinator = async () => {
     })
     await fetchCoordinators()
     closeModal()
-  } catch (error: any) {
-    alert(error?.data?.statusMessage || 'Failed to create coordinator')
+  } catch (error) {
+    saveError.value = requestErrorMessage(error, 'The coordinator wasn\'t created. Check your connection and try again.')
   } finally {
     isSaving.value = false
   }
 }
 
-const deleteCoordinator = async (id: string, name: string) => {
-  if (confirm(`Permanently remove coordinator "${name}"? This will also delete their auth account.`)) {
-    try {
+const deleteCoordinator = (id: string, name: string) => {
+  confirmation.value = {
+    title: `Delete ${name}?`,
+    message: 'This permanently removes their coordinator profile and login account. You can\'t undo this.',
+    confirmLabel: 'Delete coordinator',
+    busyLabel: 'Deleting...',
+    danger: true,
+    errorFallback: 'The coordinator wasn\'t deleted. Check your connection and try again.',
+    action: async () => {
       await $fetch(`/api/coordinators/${id}`, { method: 'DELETE' })
       await fetchCoordinators()
-    } catch {
-      alert('Failed to delete coordinator')
     }
   }
 }
 
 const openAddModal = () => {
+  saveError.value = ''
   form.value = { full_name: '', email: '', password: '' }
   showModal.value = true
 }

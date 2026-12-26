@@ -54,6 +54,7 @@
             <label for="alert-message" class="portal-field-label">Message</label>
             <textarea id="alert-message" v-model="alertForm.body" rows="5" required placeholder="Write your alert..." class="portal-field resize-y leading-relaxed"></textarea>
           </div>
+          <p v-if="sendError" role="alert" class="text-sm text-rose-700">{{ sendError }}</p>
           <div class="flex justify-end pt-1">
             <button type="submit" :disabled="isSending" class="portal-primary-action w-full sm:w-auto">
               <i aria-hidden="true" class="pi pi-send"></i>
@@ -268,7 +269,10 @@ const loadData = async (force = false) => {
   }
 }
 
+const sendError = ref('')
+
 const sendAlert = async () => {
+  sendError.value = ''
   if (!alertForm.value.recipient_id) return
   isSending.value = true
   try {
@@ -284,8 +288,8 @@ const sendAlert = async () => {
     alertForm.value = { recipient_id: null, title: '', body: '' }
     pageCache.invalidate(notificationHistoryUrl)
     await loadData(true)
-  } catch (error: any) {
-    alert('Failed to send alert')
+  } catch (error) {
+    sendError.value = requestErrorMessage(error, 'The alert wasn\'t sent. Check your connection and try again.')
   } finally {
     isSending.value = false
   }

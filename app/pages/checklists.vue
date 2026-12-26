@@ -46,11 +46,11 @@
         <button
           type="button"
           class="rounded-control inline-flex h-11 items-center gap-2 whitespace-nowrap border border-surface-control bg-surface px-3 text-sm font-semibold text-text-primary transition-colors enabled:hover:bg-surface-hover disabled:opacity-50 sm:px-4"
-          :disabled="isImporting || !selectedSemesterId"
+          :disabled="!selectedSemesterId"
           @click="importTemplate"
         >
           <i aria-hidden="true" class="pi pi-copy hidden sm:inline-block"></i>
-          {{ isImporting ? 'Importing...' : 'Import Template' }}
+          Import Template
         </button>
         <button
           type="button"
@@ -79,7 +79,7 @@
       <button type="button" class="rounded-control shrink-0 border border-rose-300 px-3 py-2 hover:bg-rose-100 transition-colors" @click="loadTemplates(true)">Retry</button>
     </div>
 
-    <div v-if="successMessage" class="rounded-card p-4 bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest">
+    <div v-if="successMessage" role="status" class="rounded-card p-4 bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest">
       {{ successMessage }}
     </div>
 
@@ -133,11 +133,10 @@
           <button
             v-if="selectedIds.length"
             type="button"
-            class="rounded-control min-h-11 bg-rose-700 px-3 text-sm font-semibold text-white transition-colors enabled:hover:bg-rose-800 disabled:opacity-50"
-            :disabled="isBulkDeleting"
+            class="rounded-control min-h-11 bg-rose-700 px-3 text-sm font-semibold text-white transition-colors hover:bg-rose-800"
             @click="deleteSelected"
           >
-            {{ isBulkDeleting ? 'Deleting...' : `Delete selected (${selectedIds.length})` }}
+            Delete selected ({{ selectedIds.length }})
           </button>
         </div>
         <div v-if="isLoading" class="rounded-card absolute inset-0 bg-surface/70 z-10 flex items-center justify-center backdrop-blur-sm">
@@ -201,7 +200,7 @@
                     <button class="rounded-control h-7 w-7 border border-surface-control bg-surface text-text-primary hover:bg-surface-hover transition-colors flex items-center justify-center" title="Duplicate requirement" @click="duplicateTemplate(item)">
                       <i class="pi pi-copy text-[8px]"></i>
                     </button>
-                    <button class="rounded-control h-7 w-7 border border-surface-control bg-surface text-rose-700 hover:border-rose-200 hover:bg-rose-50 transition-colors flex items-center justify-center" title="Delete requirement" @click="deleteTemplate(item.id)">
+                    <button class="rounded-control h-7 w-7 border border-surface-control bg-surface text-rose-700 hover:border-rose-200 hover:bg-rose-50 transition-colors flex items-center justify-center" title="Delete requirement" :aria-label="`Delete ${item.title}`" @click="deleteTemplate(item)">
                       <i class="pi pi-trash text-[8px]"></i>
                     </button>
                   </div>
@@ -297,7 +296,7 @@
                       <button class="rounded-control h-8 w-8 border border-surface-control bg-surface text-text-primary hover:bg-surface-hover transition-colors" title="Duplicate requirement" @click="duplicateTemplate(item)">
                         <i class="pi pi-copy text-[10px]"></i>
                       </button>
-                      <button class="rounded-control h-8 w-8 border border-surface-control bg-surface text-rose-700 hover:border-rose-200 hover:bg-rose-50 transition-colors" title="Delete requirement" @click="deleteTemplate(item.id)">
+                      <button class="rounded-control h-8 w-8 border border-surface-control bg-surface text-rose-700 hover:border-rose-200 hover:bg-rose-50 transition-colors" title="Delete requirement" :aria-label="`Delete ${item.title}`" @click="deleteTemplate(item)">
                         <i class="pi pi-trash text-[10px]"></i>
                       </button>
                     </div>
@@ -513,10 +512,13 @@
         </div>
       </div>
     </Teleport>
+
+    <ConfirmDialog v-model="confirmation" />
   </div>
 </template>
 
 <script setup lang="ts">
+import type { Confirmation } from '~/types/confirmation'
 import type { Database } from '~/types/supabase'
 import { useCoordinatorPrivileges } from '~/composables/useCoordinatorPrivileges'
 import { downloadCsv } from '~/utils/csv'
@@ -571,8 +573,7 @@ const viewMode = ref<'templates' | 'students'>('templates')
 const templates = ref<TemplateRow[]>([])
 const isLoading = ref(true)
 const isSaving = ref(false)
-const isBulkDeleting = ref(false)
-const isImporting = ref(false)
+const confirmation = ref<Confirmation | null>(null)
 const errorMessage = ref('')
 const successMessage = ref('')
 
@@ -898,25 +899,41 @@ const toggleRequired = async (item: TemplateRow) => {
   }
 }
 
-const deleteTemplate = async (id: number) => {
-  if (!confirm('Discard template?')) return
-
-  try {
-    await $fetch('/api/administration/configuration', { method: 'POST', body: { action: 'template.delete', payload: { id } } })
-    successMessage.value = 'Template removed'
-    selectedIds.value = selectedIds.value.filter(item => item !== id)
-    pageCache.invalidate(checklistsUrl())
-    await loadTemplates(true)
-  } catch {
-    errorMessage.value = 'Delete failed'
+const deleteTemplate = (item: TemplateRow) => {
+  confirmation.value = {
+    title: 'Delete this requirement?',
+    detail: item.title,
+    message: 'This also removes it from every student\'s checklist, including students who completed it. You can\'t undo this.',
+    confirmLabel: 'Delete requirement',
+    busyLabel: 'Deleting...',
+    danger: true,
+    errorFallback: 'The requirement wasn\'t deleted. Check your connection and try again.',
+    action: async () => {
+      await $fetch('/api/administration/configuration', { method: 'POST', body: { action: 'template.delete', payload: { id: item.id } } })
+      successMessage.value = 'Template removed'
+      selectedIds.value = selectedIds.value.filter(id => id !== item.id)
+      pageCache.invalidate(checklistsUrl())
+      await loadTemplates(true)
+    }
   }
 }
 
-const deleteSelected = async () => {
-  if (!selectedIds.value.length) return
-  if (!confirm(`Delete ${selectedIds.value.length} selected requirement(s)? This cannot be undone.`)) return
+const deleteSelected = () => {
+  const count = selectedIds.value.length
+  if (!count) return
+  confirmation.value = {
+    title: `Delete ${count} ${count === 1 ? 'requirement' : 'requirements'}?`,
+    message: `This also removes ${count === 1 ? 'it' : 'them'} from every student's checklist, including completed entries. You can't undo this.`,
+    confirmLabel: 'Delete selected',
+    busyLabel: 'Deleting...',
+    danger: true,
+    errorFallback: 'The requirements weren\'t deleted. Check your connection and try again.',
+    action: removeSelected
+  }
+}
 
-  isBulkDeleting.value = true
+// Partial failures are summarised on the page, because some requirements are already gone.
+const removeSelected = async () => {
   errorMessage.value = ''
   successMessage.value = ''
   let removed = 0
@@ -936,29 +953,29 @@ const deleteSelected = async () => {
   await loadTemplates(true)
   if (failed) errorMessage.value = `${removed} requirement(s) removed, ${failed} failed`
   else successMessage.value = `${removed} requirement(s) removed`
-  isBulkDeleting.value = false
 }
 
-const importTemplate = async () => {
-  if (!selectedSemesterId.value) return
-  if (!confirm('Are you sure you want to import requirements from the previous semester? This will add to your current list.')) return
-
-  isImporting.value = true
+const importTemplate = () => {
+  const semesterId = selectedSemesterId.value
+  if (!semesterId) return
   errorMessage.value = ''
   successMessage.value = ''
-
-  try {
-    const result = await $fetch<{ imported: number }>('/api/administration/configuration', {
-      method: 'POST',
-      body: { action: 'template.import', payload: { semester_id: selectedSemesterId.value } }
-    })
-    successMessage.value = `Imported ${result.imported} template(s) from previous semester`
-    pageCache.invalidate(checklistsUrl())
-    await loadTemplates(true)
-  } catch (err: any) {
-    errorMessage.value = err?.data?.statusMessage || err.message || 'Import failed'
-  } finally {
-    isImporting.value = false
+  confirmation.value = {
+    title: 'Import requirements?',
+    detail: semesters.value.find(semester => semester.id === semesterId)?.name,
+    message: 'This copies every requirement from the previous semester and adds them to the current list. Existing requirements stay, so importing twice creates duplicates.',
+    confirmLabel: 'Import',
+    busyLabel: 'Importing...',
+    errorFallback: 'Nothing was imported. Check your connection and try again.',
+    action: async () => {
+      const result = await $fetch<{ imported: number }>('/api/administration/configuration', {
+        method: 'POST',
+        body: { action: 'template.import', payload: { semester_id: semesterId } }
+      })
+      successMessage.value = `Imported ${result.imported} template(s) from previous semester`
+      pageCache.invalidate(checklistsUrl())
+      await loadTemplates(true)
+    }
   }
 }
 
@@ -1050,20 +1067,32 @@ const onDragEnd = () => {
 
 const downloadNonComplianceReport = async () => {
   if (!selectedSemesterId.value) return
+  errorMessage.value = ''
+  successMessage.value = ''
+  const loadFailed = 'The report wasn\'t created because its data couldn\'t be loaded. Try exporting again.'
 
-  const { data: studentSemesters } = await supabase
+  const { data: studentSemesters, error: enrolmentError } = await supabase
     .from('student_semesters')
     .select('student_id')
     .eq('semester_id', selectedSemesterId.value)
 
-  const enrolledIds = (studentSemesters || []).map(s => s.student_id).filter(Boolean) as string[]
-  if (!enrolledIds.length) { alert('No students enrolled in selected semester'); return }
+  if (enrolmentError) { errorMessage.value = loadFailed; return }
 
-  const [{ data: requiredTpls }, { data: profiles }, { data: checklists }] = await Promise.all([
+  const enrolledIds = (studentSemesters || []).map(s => s.student_id).filter(Boolean) as string[]
+  if (!enrolledIds.length) { successMessage.value = 'No students are enrolled in this semester, so there is nothing to export'; return }
+
+  const [
+    { data: requiredTpls, error: templatesError },
+    { data: profiles, error: profilesError },
+    { data: checklists, error: entriesError }
+  ] = await Promise.all([
     supabase.from('checklist_templates').select('id, title').eq('semester_id', selectedSemesterId.value).eq('required', true),
     supabase.from('users').select('id, full_name, student_id').eq('role', 'student').in('id', enrolledIds),
     supabase.from('student_checklists').select('student_id, checklist_item_id, is_completed').in('student_id', enrolledIds)
   ])
+
+  // Missing data must never be reported as full compliance.
+  if (templatesError || profilesError || entriesError) { errorMessage.value = loadFailed; return }
 
   const rows: string[][] = []
   for (const student of profiles || []) {
@@ -1077,7 +1106,7 @@ const downloadNonComplianceReport = async () => {
     }
   }
 
-  if (!rows.length) { alert('All students are compliant'); return }
+  if (!rows.length) { successMessage.value = 'All students are compliant, so there is nothing to export'; return }
 
   downloadCsv('Cohort_Readiness_Report.csv', [['Student Name', 'ID', 'Missing Milestones', 'Status'], ...rows])
 }

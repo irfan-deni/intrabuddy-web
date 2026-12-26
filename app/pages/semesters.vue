@@ -64,8 +64,8 @@
             <div v-if="isSuperCoordinator" class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-surface-border">
               <span class="text-[9px] font-bold text-text-muted">Created: {{ formatDate(sem.created_at) }}</span>
               <div class="flex gap-2">
-                <button v-if="!sem.is_active" class="rounded-control min-h-10 px-3 bg-sky-700 text-white text-sm font-semibold whitespace-nowrap hover:bg-sky-800 transition-all disabled:opacity-50" :disabled="activatingId !== null" @click="activateSemester(sem)">
-                  {{ activatingId === sem.id ? 'Activating...' : 'Set Active' }}
+                <button v-if="!sem.is_active" class="rounded-control min-h-10 px-3 bg-sky-700 text-white text-sm font-semibold whitespace-nowrap hover:bg-sky-800 transition-all" @click="activateSemester(sem)">
+                  Set Active
                 </button>
                 <button class="h-10 w-10 border border-surface-control text-text-muted hover:bg-surface-hover flex items-center justify-center rounded-control" title="Edit semester" @click="openEditForm(sem)">
                   <i class="pi pi-pencil text-sm"></i>
@@ -139,7 +139,7 @@
 
     <Teleport to="body">
       <div v-if="actionSemester" id="semester-actions" ref="actionMenu" class="fixed z-[150] w-48 rounded-card border border-surface-border bg-surface p-1 shadow-xl" :style="actionMenuStyle">
-        <button v-if="!actionSemester.is_active" type="button" class="rounded-control w-full px-3 py-2.5 text-left text-sm font-semibold text-slate-700 hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none disabled:opacity-50" :disabled="activatingId !== null" @click="runSemesterAction('activate')">Set active</button>
+        <button v-if="!actionSemester.is_active" type="button" class="rounded-control w-full px-3 py-2.5 text-left text-sm font-semibold text-slate-700 hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none" @click="runSemesterAction('activate')">Set active</button>
         <button type="button" class="rounded-control w-full px-3 py-2.5 text-left text-sm font-semibold text-slate-700 hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none" @click="runSemesterAction('edit')">Edit semester</button>
         <button type="button" class="rounded-control w-full px-3 py-2.5 text-left text-sm font-semibold text-red-700 hover:bg-red-50 focus-visible:bg-red-50 focus-visible:outline-none disabled:opacity-50" :disabled="actionSemester.is_active || deletingId !== null" :title="actionSemester.is_active ? 'Cannot delete active semester' : undefined" @click="runSemesterAction('delete')">{{ actionSemester.is_active ? 'Cannot delete active semester' : 'Delete semester' }}</button>
       </div>
@@ -224,10 +224,13 @@
         </div>
       </div>
     </Teleport>
+
+    <ConfirmDialog v-model="confirmation" />
   </div>
 </template>
 
 <script setup lang="ts">
+import type { Confirmation } from '~/types/confirmation'
 import type { Database } from '~/types/supabase'
 import { useCoordinatorPrivileges } from '~/composables/useCoordinatorPrivileges'
 import { campusDate, registrationBlockReason } from '~~/shared/utils/semester-registration'
@@ -266,7 +269,7 @@ let campusDateTimer: ReturnType<typeof setInterval> | undefined
 const sortedSemesters = computed(() => [...semesters.value].sort((a, b) => Number(b.is_active) - Number(a.is_active)))
 const isLoading = ref(false)
 const isSaving = ref(false)
-const activatingId = ref<number | null>(null)
+const confirmation = ref<Confirmation | null>(null)
 const updatingRegistrationId = ref<number | null>(null)
 const deletingId = ref<number | null>(null)
 const actionSemester = ref<SemesterOverview | null>(null)
@@ -304,7 +307,7 @@ const runSemesterAction = (action: 'activate' | 'edit' | 'delete') => {
   const semester = actionSemester.value
   if (!semester) return
   closeActions()
-  if (action === 'activate') void activateSemester(semester)
+  if (action === 'activate') activateSemester(semester)
   else if (action === 'edit') openEditForm(semester)
   else openDelete(semester)
 }
@@ -425,22 +428,21 @@ const saveSemester = async () => {
   }
 }
 
-const activateSemester = async (sem: SemesterOverview) => {
-  if (!confirm(`Activate "${sem.name}"? This becomes the default semester across the portal.`)) return
-
-  activatingId.value = sem.id
+const activateSemester = (sem: SemesterOverview) => {
   errorMessage.value = ''
   successMessage.value = ''
-
-  try {
-    await $fetch('/api/administration/configuration', { method: 'POST', body: { action: 'semester.activate', payload: { id: sem.id } } })
-    successMessage.value = 'Semester activated'
-    pageCache.clear()
-    await loadSemesters()
-  } catch (error: any) {
-    errorMessage.value = errorText(error, 'Activation failed')
-  } finally {
-    activatingId.value = null
+  confirmation.value = {
+    title: `Activate ${sem.name}?`,
+    message: 'This becomes the default semester across the portal, replacing the current active semester.',
+    confirmLabel: 'Set active',
+    busyLabel: 'Activating...',
+    errorFallback: 'The semester wasn\'t activated. Check your connection and try again.',
+    action: async () => {
+      await $fetch('/api/administration/configuration', { method: 'POST', body: { action: 'semester.activate', payload: { id: sem.id } } })
+      successMessage.value = 'Semester activated'
+      pageCache.clear()
+      await loadSemesters()
+    }
   }
 }
 

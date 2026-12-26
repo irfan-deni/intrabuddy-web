@@ -97,8 +97,8 @@
                 <div class="mt-0.5 break-words text-[9px] font-bold text-text-muted tabular-nums uppercase">{{ student.student_id || 'NOT_ASSIGNED' }}</div>
               </div>
             </div>
-            <button class="rounded-control h-8 w-8 bg-surface-muted text-text-muted hover:bg-surface-hover hover:text-text-primary flex items-center justify-center flex-shrink-0 ml-2" @click.stop="selectStudent(student)">
-              <i class="pi pi-chevron-right text-[10px]"></i>
+            <button type="button" class="rounded-control h-11 w-11 bg-surface-muted text-text-muted hover:bg-surface-hover hover:text-text-primary flex items-center justify-center flex-shrink-0 ml-2" :aria-label="`View ${student.full_name}`" @click.stop="selectStudent(student)">
+              <i aria-hidden="true" class="pi pi-chevron-right text-sm"></i>
             </button>
           </div>
           <dl class="grid grid-cols-2 gap-3 pb-3 text-xs">
@@ -111,17 +111,19 @@
               <dd class="font-semibold text-text-primary">{{ registrationLabel(student.is_registered) }}</dd>
             </div>
           </dl>
-          <div class="flex items-center justify-between pt-3 border-t border-surface-border">
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-surface-border">
             <div class="flex items-center gap-2">
               <StudentPlacementBadge :stage="placementStage(student.placementStatus)" :applications="student.placementApplications" compact />
               <span class="text-[9px] font-black text-text-muted tabular-nums">{{ student.completionPercent }}%</span>
             </div>
-            <div class="flex items-center gap-2">
-              <button v-if="isSuperCoordinator" class="rounded-control h-7 w-7 bg-slate-900 text-white flex items-center justify-center" @click.stop="editStudent(student)">
-                <i class="pi pi-pencil text-[8px]"></i>
+            <div v-if="isSuperCoordinator" class="flex items-center gap-2">
+              <button type="button" class="rounded-control inline-flex min-h-11 items-center justify-center gap-2 bg-slate-900 px-3 text-sm font-semibold text-white" :aria-label="`Edit ${student.full_name}`" @click.stop="editStudent(student)">
+                <i aria-hidden="true" class="pi pi-pencil text-xs"></i>
+                Edit
               </button>
-              <button v-if="isSuperCoordinator" class="rounded-control h-7 w-7 border border-slate-900 text-slate-800 flex items-center justify-center" @click.stop="openDelete(student)">
-                <i class="pi pi-trash text-[8px]"></i>
+              <button type="button" class="rounded-control inline-flex min-h-11 items-center justify-center gap-2 border border-slate-900 px-3 text-sm font-semibold text-slate-800" :aria-label="`Delete ${student.full_name}`" @click.stop="openDelete(student)">
+                <i aria-hidden="true" class="pi pi-trash text-xs"></i>
+                Delete
               </button>
             </div>
           </div>
@@ -254,22 +256,7 @@
     </div>
 
     <!-- Delete Confirmation -->
-    <div v-if="deleteTarget" class="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/90 p-4 sm:p-6" @keydown.esc="closeDelete">
-      <div role="dialog" aria-modal="true" aria-labelledby="delete-student-title" aria-describedby="delete-student-description" class="rounded-dialog max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto border border-surface-border bg-surface p-6 shadow-2xl sm:p-10">
-        <h2 id="delete-student-title" class="break-words text-xl font-semibold text-text-primary">Delete {{ deleteTarget.full_name }}?</h2>
-        <p class="mt-1 text-sm text-text-muted">{{ deleteTarget.student_id || 'No matric number' }}</p>
-        <p id="delete-student-description" class="mt-4 rounded-card border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800">
-          This permanently removes their account, semester enrolments, placement applications and notifications. You can't undo this.
-        </p>
-        <p v-if="deleteError" role="alert" class="mt-4 text-sm font-medium text-rose-800">{{ deleteError }}</p>
-        <div class="mt-6 flex gap-3">
-          <button ref="deleteCancel" type="button" :disabled="isDeleting" class="rounded-control min-h-11 flex-1 border border-surface-control px-4 text-sm font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-50" @click="closeDelete">Cancel</button>
-          <button type="button" :disabled="isDeleting" class="rounded-control min-h-11 flex-1 bg-rose-700 px-4 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-50" @click="confirmDelete">
-            {{ isDeleting ? 'Deleting...' : 'Delete student' }}
-          </button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog v-model="confirmation" />
   </div>
 </template>
 
@@ -281,6 +268,7 @@ definePageMeta({
   requiredRole: 'coordinator'
 })
 
+import type { Confirmation } from '~/types/confirmation'
 import type { Database } from '~/types/supabase'
 
 const { isSuperCoordinator } = useCoordinatorPrivileges()
@@ -465,35 +453,22 @@ const editStudent = (student: any) => {
   showModal.value = true
 }
 
-const deleteTarget = ref<{ id: string; full_name: string; student_id?: string | null } | null>(null)
-const deleteError = ref('')
-const isDeleting = ref(false)
-const deleteCancel = ref<HTMLButtonElement | null>(null)
+const confirmation = ref<Confirmation | null>(null)
 
-const openDelete = async (student: any) => {
-  deleteError.value = ''
-  deleteTarget.value = student
-  await nextTick()
-  deleteCancel.value?.focus()
-}
-
-const closeDelete = () => {
-  if (!isDeleting.value) deleteTarget.value = null
-}
-
-const confirmDelete = async () => {
-  if (!deleteTarget.value || isDeleting.value) return
-  isDeleting.value = true
-  deleteError.value = ''
-  try {
-    await $fetch(`/api/students/${deleteTarget.value.id}`, { method: 'DELETE' })
-    deleteTarget.value = null
-    pageCache.clear()
-    await fetchStudents()
-  } catch (error) {
-    deleteError.value = requestErrorMessage(error, 'The student wasn\'t deleted. Check your connection and try again.')
-  } finally {
-    isDeleting.value = false
+const openDelete = (student: any) => {
+  confirmation.value = {
+    title: `Delete ${student.full_name}?`,
+    detail: student.student_id || 'No matric number',
+    message: 'This permanently removes their account, semester enrolments, placement applications and notifications. You can\'t undo this.',
+    confirmLabel: 'Delete student',
+    busyLabel: 'Deleting...',
+    danger: true,
+    errorFallback: 'The student wasn\'t deleted. Check your connection and try again.',
+    action: async () => {
+      await $fetch(`/api/students/${student.id}`, { method: 'DELETE' })
+      pageCache.clear()
+      await fetchStudents()
+    }
   }
 }
 
