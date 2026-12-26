@@ -38,7 +38,7 @@ test.describe('Super Coordinator student management', () => {
     await expect(page.getByRole('button', { name: 'Correct Upload Resume', exact: true })).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Manage student' })).toHaveCount(0)
     await page.getByLabel('Semester', { exact: true }).selectOption('2')
-    await expect(page.getByRole('button', { name: 'Download PDF' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Export CSV' })).toBeEnabled()
     await expect(page.getByLabel('Semester', { exact: true })).toHaveValue('2')
     await expect(page.getByText('No logbooks in this semester.', { exact: true })).toBeVisible()
     await expect(page.getByText(/Read-only access/)).toHaveCount(0)

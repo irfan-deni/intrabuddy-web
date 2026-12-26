@@ -87,7 +87,7 @@ test.describe('Students Directory', () => {
     const refresh = header.getByRole('button', { name: 'Refresh', exact: true })
 
     await page.setViewportSize({ width: 1469, height: 843 })
-    await expect(header.getByRole('button', { name: 'Export PDF' })).toBeVisible()
+    await expect(header.getByRole('button', { name: 'Export CSV' })).toBeVisible()
     await expect(filters.getByRole('checkbox')).toHaveCount(0)
     await expect(filters.getByRole('button', { name: 'Clear incomplete checklists filter' })).toHaveCount(0)
     await expect.poll(async () => {

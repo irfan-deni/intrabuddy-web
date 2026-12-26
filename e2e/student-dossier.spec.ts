@@ -48,13 +48,13 @@ test.describe('Student Dossier', () => {
 
   test('groups semester before the header actions', async ({ page }) => {
     const header = page.locator('main header')
-    await expect(header.getByRole('button', { name: 'Download PDF' })).toBeEnabled()
+    await expect(header.getByRole('button', { name: 'Export CSV' })).toBeEnabled()
     await expect(header.getByRole('button', { name: 'Send Alert' })).toBeVisible()
     await expect(header.getByText('Status:', { exact: true })).toHaveCount(0)
     const semester = header.getByLabel('Semester', { exact: true })
     await expect(semester).toBeVisible()
     const semesterBox = await semester.boundingBox()
-    const downloadBox = await header.getByRole('button', { name: 'Download PDF' }).boundingBox()
+    const downloadBox = await header.getByRole('button', { name: 'Export CSV' }).boundingBox()
     const titleBox = await header.getByRole('heading', { name: 'Alice Johnson' }).boundingBox()
     expect(semesterBox).not.toBeNull()
     expect(downloadBox).not.toBeNull()

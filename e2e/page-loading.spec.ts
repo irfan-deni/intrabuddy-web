@@ -99,20 +99,17 @@ test('returning to the checklist page uses its cached snapshot', async ({ page }
   expect(requests).toHaveLength(1)
 })
 
-test('PDF dependencies are deferred until export and the export still downloads', async ({ page }) => {
+test('full logbooks are deferred until the semester report is exported', async ({ page }) => {
   await setupPage(page)
-  const pdfRequests: string[] = []
   const fullLogbookRequests: string[] = []
   page.on('request', request => {
-    if (/jspdf|html2canvas/.test(request.url())) pdfRequests.push(request.url())
     if (new URL(request.url()).pathname === '/api/logbooks') fullLogbookRequests.push(request.url())
   })
   await page.goto('/')
   await expect(dashboardSemester(page)).toBeVisible()
-  expect(pdfRequests).toEqual([])
   expect(fullLogbookRequests).toEqual([])
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export Semester Report' }).click()
-  expect((await download).suggestedFilename()).toBe('INTRA_Semester_Report.pdf')
+  expect((await download).suggestedFilename()).toBe('INTRA_Semester_Report.csv')
   expect(fullLogbookRequests).toHaveLength(1)
 })

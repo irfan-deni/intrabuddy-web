@@ -90,8 +90,8 @@
             class="rounded-control inline-flex min-h-10 items-center gap-2 border border-surface-control bg-surface px-3 text-sm font-semibold text-sky-800 hover:bg-sky-50"
             @click="downloadAuditTrail"
           >
-            <i class="pi pi-file-pdf"></i>
-            Export PDF
+            <i aria-hidden="true" class="pi pi-download"></i>
+            Export CSV
           </button>
           <span class="text-sm font-medium text-text-muted tabular-nums">{{ broadcasts.length }} broadcast{{ broadcasts.length === 1 ? '' : 's' }}</span>
         </div>
@@ -184,7 +184,7 @@
 
 <script setup lang="ts">
 import type { Database } from '~/types/supabase'
-import { generateReport } from '~/utils/pdfGenerator'
+import { downloadCsv } from '~/utils/csv'
 import { BROADCAST_IMAGE_LIMIT, imageMatchesType, imageValidationError } from '~/utils/broadcast-attachments'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 
@@ -308,7 +308,7 @@ const downloadAuditTrail = async () => {
     b.coordinator_id ? (coordinatorsMap[b.coordinator_id] || 'Unknown') : 'System'
   ])
 
-  generateReport('Broadcast Audit Trail', ['Date Sent', 'Message Title', 'Target Cohort / Segment', 'Sent By'], rows, 'Broadcast_Audit_Trail.pdf', { columnStyles: { 0: { fontStyle: 'bold' } } })
+  downloadCsv('Broadcast_Audit_Trail.csv', [['Date Sent', 'Message Title', 'Target Cohort / Segment', 'Sent By'], ...rows])
 }
 
 const deleteBroadcast = async (id: number) => {

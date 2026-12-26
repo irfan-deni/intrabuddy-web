@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSemesterReport } from '../app/utils/semesterReport'
+import { buildSemesterReport, semesterReportRows } from '../app/utils/semesterReport'
 
 describe('semester report', () => {
   it('derives metrics and attention lists from the exported records', () => {
@@ -20,6 +20,18 @@ describe('semester report', () => {
     expect(result.unplaced.map(student => student.full_name)).toEqual(['Alice', 'Bob'])
     expect(result.overdue).toHaveLength(1)
     expect(result.records.map(record => `${record.studentName} ${record.weekNumber}`)).toEqual(['Alice 1', 'Bob 1', 'Bob 2'])
+  })
+
+  it('lists every section in the exported rows', () => {
+    const rows = semesterReportRows('March 2026', [
+      { full_name: 'Bob', student_id: '2', placementStatus: 'Searching' }
+    ], [
+      { studentName: 'Bob', studentMatric: '2', weekNumber: 1, weekEndDate: '2026-01-07', statusLabel: 'Late' }
+    ])
+    expect(rows).toContainEqual(['Active semester', 'March 2026'])
+    expect(rows).toContainEqual(['Bob', '2', 'Searching'])
+    expect(rows.filter(row => row.join() === 'Bob,2,Week 1,2026-01-07,Overdue')).toHaveLength(2)
+    expect(semesterReportRows('March 2026', [], [])).toContainEqual(['No unplaced students'])
   })
 
   it('does not imply a rate when no records exist', () => {

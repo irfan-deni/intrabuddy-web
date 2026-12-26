@@ -34,8 +34,8 @@
           <i aria-hidden="true" :class="['pi pi-refresh', { 'pi-spin': refreshing }]"></i>
           Refresh
         </button>
-        <button type="button" :disabled="!dashboard?.semester || refreshing || exporting || error" class="dashboard-button" @click="generatePDF">
-          <i aria-hidden="true" class="pi pi-file-pdf"></i>
+        <button type="button" :disabled="!dashboard?.semester || refreshing || exporting || error" class="dashboard-button" @click="exportSemesterReport">
+          <i aria-hidden="true" class="pi pi-download"></i>
           {{ exporting ? 'Generating report…' : 'Export Semester Report' }}
         </button>
       </div>
@@ -149,7 +149,8 @@
 </template>
 
 <script setup lang="ts">
-import { generateSemesterReport, type ReportLogbook, type ReportStudent } from '~/utils/semesterReport'
+import { downloadCsv } from '~/utils/csv'
+import { semesterReportRows, type ReportLogbook, type ReportStudent } from '~/utils/semesterReport'
 import type { DashboardResponse } from '~/types/dashboard'
 
 definePageMeta({ requiredRole: 'coordinator' })
@@ -232,7 +233,7 @@ const fetchData = async (force = false) => {
   }
 }
 
-const generatePDF = async () => {
+const exportSemesterReport = async () => {
   exporting.value = true
   exportError.value = false
   try {
@@ -241,7 +242,7 @@ const generatePDF = async () => {
       $fetch<{ students: ReportStudent[] }>('/api/students'),
       $fetch<ReportLogbook[]>('/api/logbooks')
     ])
-    await generateSemesterReport(summary.semesterName, directory.students, logbooks)
+    downloadCsv('INTRA_Semester_Report.csv', semesterReportRows(summary.semesterName, directory.students, logbooks))
   } catch {
     exportError.value = true
   } finally {

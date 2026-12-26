@@ -12,7 +12,7 @@ test('groups checklist actions by view and keeps row selection with the results'
   const search = filters.getByRole('searchbox', { name: 'Search requirements' })
   const required = filters.getByRole('button', { name: /^Required/ })
   const selection = main.locator('article').getByRole('group', { name: 'Requirement selection' })
-  const report = main.getByRole('button', { name: 'Export Non-Compliance PDF' })
+  const report = main.getByRole('button', { name: 'Export Non-Compliance CSV' })
   const add = main.getByRole('button', { name: 'New Requirement' })
   const importTemplate = main.getByRole('button', { name: 'Import Template' })
 

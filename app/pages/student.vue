@@ -24,7 +24,7 @@
           class="portal-primary-action whitespace-nowrap"
           @click="downloadStudentProfile"
         >
-          <i aria-hidden="true" class="pi pi-file-pdf"></i> Download PDF
+          <i aria-hidden="true" class="pi pi-download"></i> Export CSV
         </button>
         <button
           class="rounded-control inline-flex min-h-11 items-center gap-2 whitespace-nowrap border border-surface-control bg-surface px-4 text-sm font-semibold text-slate-800 transition-colors hover:bg-surface-hover"
@@ -296,7 +296,7 @@ import type { Database } from '~/types/supabase'
 import StatusBadge from '~/components/StatusBadge.vue'
 import ProgressBar from '~/components/ProgressBar.vue'
 import { useCoordinatorPrivileges } from '~/composables/useCoordinatorPrivileges'
-import { generateReport } from '~/utils/pdfGenerator'
+import { downloadCsv } from '~/utils/csv'
 import type { StudentManagement } from '~/types/student-management'
 
 definePageMeta({
@@ -588,23 +588,25 @@ const downloadStudentProfile = () => {
   const acceptedApp = applications.value.find(a => a.status === 'Accepted')
   const placementCompany = acceptedApp?.company_name || 'Not Placed'
   const semesterName = management.value.semesters.find(s => s.id === management.value?.semesterId)?.name || 'Not available'
-  const formatDate = (date: string | null) => date ? new Date(date).toLocaleDateString() : '---'
+  // en-CA gives YYYY-MM-DD, which spreadsheets read the same way in every locale.
+  const formatDate = (date: string | null) => date ? new Date(date).toLocaleDateString('en-CA') : 'N/A'
   const reviewByLogbookId = new Map(management.value.reviews.map(review => [review.logbook_id, review.status]))
 
-  const rows: [string, string][] = [
+  const rows: string[][] = [
+    ['Category', 'Details'],
     ['Name', studentName.value],
-    ['Student ID', studentNumber.value || '---'],
+    ['Student ID', studentNumber.value || 'N/A'],
     ['Semester', semesterName],
     ['Placement Company', placementCompany],
     ['Readiness Checklist', `${checklistCompletion.value}%`],
     ['Logbooks Submitted', `${logbookEntries.value.filter(e => e.is_submitted).length} of ${logbookEntries.value.length}`]
   ]
 
-  const extraTables = [
+  const sections: { headers: string[]; data: string[][] }[] = [
     {
       headers: ['Applications / Company', 'Position', 'Status', 'Applied'],
       data: applications.value.length
-        ? applications.value.map(app => [app.company_name, app.position || '---', app.status || 'Unknown', formatDate(app.application_date)])
+        ? applications.value.map(app => [app.company_name, app.position || 'N/A', app.status || 'Unknown', formatDate(app.application_date)])
         : [['No applications', '', '', '']]
     },
     {
@@ -635,13 +637,10 @@ const downloadStudentProfile = () => {
 
   const safeName = studentName.value.replace(/[^a-zA-Z0-9_-]/g, '_')
 
-  generateReport(
-    `Student Profile - ${studentName.value}`,
-    ['Category', 'Details'],
-    rows,
-    `${safeName}_Profile.pdf`,
-    { columnStyles: { 0: { fontStyle: 'bold', cellWidth: 50 } }, extraTables }
-  )
+  downloadCsv(`${safeName}_Profile.csv`, [
+    ...rows,
+    ...sections.flatMap(section => [[], section.headers, ...section.data])
+  ])
 }
 
 onMounted(() => { void refreshManagement(requestedSemesterId.value) })

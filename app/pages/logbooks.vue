@@ -33,8 +33,8 @@
             content: { class: 'grid w-44 gap-0.5 p-1' }
           }"
         >
-          <button type="button" :autofocus="!isLoading && !errorMessage" :disabled="isLoading || !!errorMessage" class="rounded-control flex min-h-10 items-center gap-2 px-3 text-left text-sm font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-50" @click="runPageAction(generatePDF)">
-            <i class="pi pi-file-pdf text-text-muted" aria-hidden="true"></i> Export PDF
+          <button type="button" :autofocus="!isLoading && !errorMessage" :disabled="isLoading || !!errorMessage" class="rounded-control flex min-h-10 items-center gap-2 px-3 text-left text-sm font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-50" @click="runPageAction(exportCsv)">
+            <i class="pi pi-download text-text-muted" aria-hidden="true"></i> Export CSV
           </button>
           <button type="button" :autofocus="!!errorMessage && !isRefreshing && !isLoadingSemesters" :disabled="isRefreshing || isLoadingSemesters" class="rounded-control flex min-h-10 items-center gap-2 px-3 text-left text-sm font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-50" @click="runPageAction(refreshLogbooks)">
             <i class="pi pi-refresh text-text-muted" aria-hidden="true"></i> Refresh
@@ -453,7 +453,7 @@ import Popover from 'primevue/popover'
 
 import { useCoordinatorPrivileges } from '~/composables/useCoordinatorPrivileges'
 import { formatIntraDurationLabel } from '~~/shared/utils/intra-duration'
-import { generateReport } from '~/utils/pdfGenerator'
+import { downloadCsv } from '~/utils/csv'
 import type { Database } from '~/types/supabase'
 
 type SemesterOption = Pick<Database['public']['Tables']['semesters']['Row'], 'id' | 'name' | 'is_active'>
@@ -931,22 +931,17 @@ const formatWeekDate = (value: string) => {
   return Number.isNaN(date.getTime()) ? value : weekDateFormatter.format(date)
 }
 
-const generatePDF = () => {
-  const tableData = filteredLogbooks.value.map(entry => [
-    entry.studentName,
-    entry.studentMatric || 'N/A',
-    'Week ' + entry.weekNumber,
-    entry.weekEndDate,
-    entry.statusLabel
-  ])
-
-  generateReport(
-    'INTRA Buddy - Weekly Logbook Compliance Report',
+const exportCsv = () => {
+  downloadCsv('INTRA_Compliance_Report.csv', [
     ['Student Name', 'ID', 'Week', 'End Date', 'Status'],
-    tableData,
-    'INTRA_Compliance_Report.pdf',
-    { subtitle: selectedSemester.value?.name, styles: { fontSize: 8 } }
-  )
+    ...filteredLogbooks.value.map(entry => [
+      entry.studentName,
+      entry.studentMatric || 'N/A',
+      'Week ' + entry.weekNumber,
+      entry.weekEndDate,
+      entry.statusLabel
+    ])
+  ])
 }
 
 onMounted(() => {

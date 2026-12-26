@@ -16,15 +16,6 @@
             </button>
             <button
               type="button"
-              class="rounded-control inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap border border-surface-control bg-surface px-3 sm:px-4 text-sm font-semibold text-text-primary hover:bg-surface-hover"
-              title="Export Student Directory"
-              @click="generatePDF"
-            >
-              <i aria-hidden="true" class="pi pi-file-pdf hidden sm:inline-block"></i>
-              Export PDF
-            </button>
-            <button
-              type="button"
               :disabled="!canExportCsv"
               class="rounded-control inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap border border-surface-control bg-surface px-3 sm:px-4 text-sm font-semibold text-text-primary hover:bg-surface-hover disabled:opacity-50"
               @click="exportCsv"
@@ -284,8 +275,7 @@
 
 <script setup lang="ts">
 import { useCoordinatorPrivileges } from '~/composables/useCoordinatorPrivileges'
-import { serializeCsv } from '~/utils/csv'
-import { generateReport } from '~/utils/pdfGenerator'
+import { downloadCsv } from '~/utils/csv'
 
 definePageMeta({
   requiredRole: 'coordinator'
@@ -533,28 +523,10 @@ const reportRows = () =>
     ]
   })
 
-const generatePDF = () => {
-  generateReport(
-    'INTRA Buddy - Student Directory Report',
-    ['Student Name', 'ID', 'Placement', 'Progress', 'Documents'],
-    reportRows(),
-    'INTRA_Student_Directory_Report.pdf',
-    { styles: { fontSize: 8 } }
-  )
-}
-
 const exportCsv = () => {
   if (!canExportCsv.value) return
 
-  const csv = serializeCsv([reportHeaders, ...reportRows()])
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'INTRA_Student_Directory_Report.csv'
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  downloadCsv('INTRA_Student_Directory_Report.csv', [reportHeaders, ...reportRows()])
 }
 
 onMounted(async () => {

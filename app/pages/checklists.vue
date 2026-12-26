@@ -69,8 +69,8 @@
         :disabled="!selectedSemesterId"
         @click="downloadNonComplianceReport"
       >
-        <i aria-hidden="true" class="pi pi-file-pdf"></i>
-        Export Non-Compliance PDF
+        <i aria-hidden="true" class="pi pi-download"></i>
+        Export Non-Compliance CSV
       </button>
     </div>
 
@@ -519,7 +519,7 @@
 <script setup lang="ts">
 import type { Database } from '~/types/supabase'
 import { useCoordinatorPrivileges } from '~/composables/useCoordinatorPrivileges'
-import { generateReport } from '~/utils/pdfGenerator'
+import { downloadCsv } from '~/utils/csv'
 
 definePageMeta({
   requiredRole: 'coordinator'
@@ -1073,13 +1073,13 @@ const downloadNonComplianceReport = async () => {
       return !item || !item.is_completed
     })
     if (missing.length) {
-      rows.push([student.full_name, student.student_id || '---', missing.map(t => t.title).join(', '), 'Non-Compliant'])
+      rows.push([student.full_name, student.student_id || 'N/A', missing.map(t => t.title).join(', '), 'Non-Compliant'])
     }
   }
 
   if (!rows.length) { alert('All students are compliant'); return }
 
-  generateReport('Cohort Readiness Report - Non-Compliance', ['Student Name', 'ID', 'Missing Milestones', 'Status'], rows, 'Cohort_Readiness_Report.pdf', { columnStyles: { 0: { fontStyle: 'bold' } } })
+  downloadCsv('Cohort_Readiness_Report.csv', [['Student Name', 'ID', 'Missing Milestones', 'Status'], ...rows])
 }
 
 onMounted(() => {
